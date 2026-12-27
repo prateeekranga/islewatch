@@ -1,8 +1,11 @@
+using System.Globalization;
 using Island.App.Services;
+using Island.Storage.Repositories;
 using Island.Windows.Interop;
 using Island.Windows.Shell;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Graphics;
 
 namespace Island.App.Windows;
@@ -22,8 +25,8 @@ public sealed partial class SettingsWindow : Window
         _island = island;
         InitializeComponent();
         var mon = MonitorService.ResolveTargetMonitor(MonitorSelectionMode.Primary);
-        int wPx = (int)Math.Round(820 * mon.DpiScale);
-        int hPx = (int)Math.Round(580 * mon.DpiScale);
+        int wPx = (int)Math.Round(840 * mon.DpiScale);
+        int hPx = (int)Math.Round(600 * mon.DpiScale);
         int xPx = mon.WorkLeftPx + Math.Max(0, (mon.WorkWidthPx - wPx) / 2);
         int yPx = mon.WorkTopPx + Math.Max(0, (mon.WorkHeightPx - hPx) / 2);
         AppWindow.MoveAndResize(new RectInt32(xPx, yPx, wPx, hPx));
@@ -37,11 +40,20 @@ public sealed partial class SettingsWindow : Window
         StartWithWindowsToggle.IsOn = await WindowsShellHelper.IsStartupEnabledAsync();
         HideFullScreenToggle.IsOn = await _services.Settings.GetBoolAsync("general.hide_fullscreen", true);
         SongAlertsToggle.IsOn = _services.Media.ShowSongChangeAlerts;
+        var opStr = await _services.Settings.GetAsync("look.panel_opacity");
+        PanelOpacitySlider.Value = double.TryParse(opStr, CultureInfo.InvariantCulture, out var op) ? Math.Clamp(op * 100.0, 55, 100) : 88;
+        DynamicAccentToggle.IsOn = await _services.Settings.GetBoolAsync("look.dynamic_accent", true);
+        ReduceMotionToggle.IsOn = await _services.Settings.GetBoolAsync("look.reduce_motion", false);
+
         SettingsHideTextToggle.IsOn = _services.Messages.HideMessageText;
         SmartCopyMasterToggle.IsOn = _services.SmartCopy.Engine.IsEnabled;
         WatchStuckMinutesBox.Value = await _services.Settings.GetIntAsync("watch.stuck_minutes", 3);
+        WatchPlaySoundToggle.IsOn = await _services.Settings.GetBoolAsync("watch.play_sound", true);
+        WatchBringFrontToggle.IsOn = await _services.Settings.GetBoolAsync("watch.open_window", false);
         ShelfClearDaysBox.Value = await _services.Settings.GetIntAsync("shelf.clear_days", 7);
-        SavedCopiesPathText.Text = $"Saved copies folder: {_services.Database.SavedCopiesDirectory}";
+
+        long savedBytes = ComputeDirectorySizeBytes(_services.Database.SavedCopiesDirectory);
+        SavedCopiesPathText.Text = $"Saved copies folder: {_services.Database.SavedCopiesDirectory} ({savedBytes / 1024.0:F1} KB)";
 
         var monMode = await _services.Settings.GetAsync("general.monitor_mode") ?? "Primary";
         MonitorModeCombo.SelectedIndex = monMode switch { "FollowMouse" => 1, "Fixed" => 2, _ => 0 };
@@ -54,12 +66,27 @@ public sealed partial class SettingsWindow : Window
         TranslateLangBox.Text = await _services.Settings.GetAsync("ai.translate_language") ?? "English";
         ToneSample1Box.Text = await _services.Settings.GetAsync("ai.tone_sample_1") ?? string.Empty;
         ToneSample2Box.Text = await _services.Settings.GetAsync("ai.tone_sample_2") ?? string.Empty;
+        ToneSample3Box.Text = await _services.Settings.GetAsync("ai.tone_sample_3") ?? string.Empty;
+        ToneSample4Box.Text = await _services.Settings.GetAsync("ai.tone_sample_4") ?? string.Empty;
+        ToneSample5Box.Text = await _services.Settings.GetAsync("ai.tone_sample_5") ?? string.Empty;
 
         PopulateShortcuts();
         PopulateSmartCopyTypes();
+        await PopulateAppRulesAsync();
         await PopulateBinAsync();
 
         _loading = false;
+    }
+
+    private static long ComputeDirectorySizeBytes(string path)
+    {
+        if (!Directory.Exists(path)) return 0;
+        try
+        {
+            return Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                .Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+        }
+        catch { return 0; }
     }
 
     private void SectionNavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -155,6 +182,66 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private async Task PopulateAppRulesAsync()
+    {
+        var rules = await _services.Settings.ListAppRulesAsync();
+
+        MessageAppRulesPanel.Children.Clear();
+        foreach (var r in rules)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new TextBlock { Text = $"{r.AppId} → {r.MessagesMode}", Width = 280, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+            var resetBtn = new Button { Content = "Reset to Show" };
+            var capturedId = r.AppId;
+            resetBtn.Click += async (_, _) =>
+            {
+                await _services.Messages.SetAppModeAsync(capturedId, "show");
+                await PopulateAppRulesAsync();
+            };
+            row.Children.Add(resetBtn);
+            MessageAppRulesPanel.Children.Add(row);
+        }
+
+        IgnoredAppsPanel.Children.Clear();
+        foreach (var r in rules.Where(x => x.ClipboardIgnored))
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new TextBlock { Text = r.AppId, Width = 220, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+            var removeBtn = new Button { Content = "Remove" };
+            var captured = r;
+            removeBtn.Click += async (_, _) =>
+            {
+                await _services.Settings.UpsertAppRuleAsync(captured with { ClipboardIgnored = false });
+                _island.ClipboardReader.SetIgnoredProcess(captured.AppId, false);
+                await PopulateAppRulesAsync();
+            };
+            row.Children.Add(removeBtn);
+            IgnoredAppsPanel.Children.Add(row);
+        }
+    }
+
+    private async void AddMessageAppRule_Click(object sender, RoutedEventArgs e)
+    {
+        var appId = MsgRuleAppBox.Text?.Trim();
+        var mode = (MsgRuleModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "show";
+        if (string.IsNullOrWhiteSpace(appId)) return;
+        await _services.Messages.SetAppModeAsync(appId, mode);
+        MsgRuleAppBox.Text = string.Empty;
+        await PopulateAppRulesAsync();
+    }
+
+    private async void AddIgnoredClipboardApp_Click(object sender, RoutedEventArgs e)
+    {
+        var proc = IgnoreAppBox.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(proc)) return;
+        var existing = (await _services.Settings.ListAppRulesAsync())
+            .FirstOrDefault(r => string.Equals(r.AppId, proc, StringComparison.OrdinalIgnoreCase));
+        await _services.Settings.UpsertAppRuleAsync(new AppRuleRecord(proc, existing?.MessagesMode ?? "show", ClipboardIgnored: true));
+        _island.ClipboardReader.SetIgnoredProcess(proc, true);
+        IgnoreAppBox.Text = string.Empty;
+        await PopulateAppRulesAsync();
+    }
+
     private async Task PopulateBinAsync()
     {
         var deleted = await _services.Notes.ListBinAsync();
@@ -209,6 +296,19 @@ public sealed partial class SettingsWindow : Window
         await _services.Settings.SetAsync("media.song_alerts", SongAlertsToggle.IsOn.ToString());
     }
 
+    private async void LookPref_Changed(object sender, RangeBaseValueChangedEventArgs e) => await SaveAndApplyLookAsync();
+    private async void LookToggle_Changed(object sender, RoutedEventArgs e) => await SaveAndApplyLookAsync();
+
+    private async Task SaveAndApplyLookAsync()
+    {
+        if (_loading) return;
+        double opacity = Math.Clamp(PanelOpacitySlider.Value / 100.0, 0.55, 1.0);
+        await _services.Settings.SetAsync("look.panel_opacity", opacity.ToString("F2", CultureInfo.InvariantCulture));
+        await _services.Settings.SetAsync("look.dynamic_accent", DynamicAccentToggle.IsOn.ToString());
+        await _services.Settings.SetAsync("look.reduce_motion", ReduceMotionToggle.IsOn.ToString());
+        _island.ApplyLookPreferences(opacity, DynamicAccentToggle.IsOn, ReduceMotionToggle.IsOn);
+    }
+
     private async void RequestNotifAccess_Click(object sender, RoutedEventArgs e)
     {
         var state = await _services.Messages.RequestAccessAsync();
@@ -235,13 +335,20 @@ public sealed partial class SettingsWindow : Window
     private async void WatchStuckMinutesBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (_loading || double.IsNaN(args.NewValue)) return;
-        await _services.Settings.SetAsync("watch.stuck_minutes", ((int)args.NewValue).ToString());
+        await _services.Settings.SetAsync("watch.stuck_minutes", ((int)args.NewValue).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private async void WatchFinishPref_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        await _services.Settings.SetAsync("watch.play_sound", WatchPlaySoundToggle.IsOn.ToString());
+        await _services.Settings.SetAsync("watch.open_window", WatchBringFrontToggle.IsOn.ToString());
     }
 
     private async void ShelfClearDaysBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (_loading || double.IsNaN(args.NewValue)) return;
-        await _services.Settings.SetAsync("shelf.clear_days", ((int)args.NewValue).ToString());
+        await _services.Settings.SetAsync("shelf.clear_days", ((int)args.NewValue).ToString(CultureInfo.InvariantCulture));
     }
 
     private async void ExportAllNotes_Click(object sender, RoutedEventArgs e)
@@ -277,6 +384,9 @@ public sealed partial class SettingsWindow : Window
         await _services.Settings.SetAsync("ai.translate_language", TranslateLangBox.Text?.Trim() ?? "English");
         await _services.Settings.SetAsync("ai.tone_sample_1", ToneSample1Box.Text ?? string.Empty);
         await _services.Settings.SetAsync("ai.tone_sample_2", ToneSample2Box.Text ?? string.Empty);
+        await _services.Settings.SetAsync("ai.tone_sample_3", ToneSample3Box.Text ?? string.Empty);
+        await _services.Settings.SetAsync("ai.tone_sample_4", ToneSample4Box.Text ?? string.Empty);
+        await _services.Settings.SetAsync("ai.tone_sample_5", ToneSample5Box.Text ?? string.Empty);
         ApiKeyStatusText.Text = "AI preferences saved.";
     }
 

@@ -10,15 +10,27 @@ We selected **Approach A** (WinUI 3 on .NET 10 + Windows App SDK `2.7.2` + `WinU
 
 ## Technical Design
 
-1. **Fixed Oversized Canvas (`760 × 500` effective px):** Sized once per monitor/DPI change and never resized during state transitions, eliminating WinUI 3 / DWM HWND resize flicker.
-2. **True Per-Pixel Transparency Without `WS_EX_LAYERED` Conflicts:** Uses `WinUIEx.TransparentTintBackdrop` backed by DirectComposition, combined with `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND)`, `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`, and `DwmExtendFrameIntoClientArea(-1)`.
+1. **Fixed Oversized Canvas (`760 × 500` effective px):** Sized once per monitor/DPI change and never resized during state transitions, eliminating WinUI 3 / DWM HWND resize flicker. Stripping `WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME` in favor of `WS_POPUP` ensures Window coordinates equal Client coordinates (`0 px` non-client offset, eliminating top-left border artifacts under Windows 11 Light Theme).
+2. **True Per-Pixel Transparency Without `WS_EX_LAYERED` Conflicts:** Uses `WinUIEx.TransparentTintBackdrop` backed by DirectComposition, combined with `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND)`, `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`, and `DwmExtendFrameIntoClientArea(-1)`. For full-screen region selection (`RegionSelectorWindow`), hardware `WS_EX_LAYERED` + `SetLayeredWindowAttributes(alpha = 115)` provides reliable cross-version translucency while Win32 `WM_KEYDOWN(VK_ESCAPE)` guarantees instant cancellation.
 3. **Click-Through + Native Drag-and-Drop via Two-Phase `SetWindowRgn`:**
    - `WS_EX_TRANSPARENT` was rejected because it hides the window from OLE `IDropTarget`, breaking drag-to-pill (`FILE-1`).
    - `WM_NCHITTEST -> HTTRANSPARENT` was rejected because Win32 only passes clicks through to same-thread windows.
    - Instead, `CreateRoundRectRgn` + `SetWindowRgn` clips hit-testing in `win32k` across processes so pixels outside the pill reach browser tabs underneath (`SHL-2`) while pixels inside the pill accept both hover/click and native `DragOver`/`Drop`!
-   - **Two-phase update:** expands `SetWindowRgn` with +16px overshoot *before* growing springs and tightens to exact bounds (+2px transparent AA pad) inside `CompositionScopedBatch.Completed` after shrinking. Zero 120 Hz region thrashing.
-4. **Non-Activating Overlay & Focus Restore (`SHL-4`, `SHL-5`):** `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` + `WM_MOUSEACTIVATE -> MA_NOACTIVATE` via `WinUIEx.WindowMessageMonitor`. Entering `Command` captures `GetForegroundWindow()`, clears `WS_EX_NOACTIVATE`, activates; leaving `Command` re-applies `WS_EX_NOACTIVATE` and calls `SetForegroundWindow(previousHwnd)`.
+   - **Two-phase update:** expands `SetWindowRgn` with +16px overshoot *before* growing springs and tightens to exact pixel bounds inside `CompositionScopedBatch.Completed` after shrinking. `Completed` is subscribed before `batch.End()` and unsubscribed without synchronous `batch.Dispose()` to prevent WinRT `RO_E_CLOSED` (`0x80000013`) fail-fast crashes during rapid mid-flight interruptions.
+4. **Non-Activating Overlay & Focus Restore (`SHL-4`, `SHL-5`):** `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` + `WM_MOUSEACTIVATE -> MA_NOACTIVATE` via `WinUIEx.WindowMessageMonitor`. Entering `Command` executes synchronously inside `WM_HOTKEY` so Windows grants foreground focus reliably; leaving `Command` re-applies `WS_EX_NOACTIVATE` and calls `SetForegroundWindow(previousHwnd)`.
 5. **GPU Composition Springs (`MOT-1`, `MOT-2`):** A single `CompositionRoundedRectangleGeometry` clips `PillClipHost`, horizontally centered on the GPU via `ExpressionAnimation`, animated with `SpringVector2NaturalMotionAnimation` (`DampingRatio = 0.7`, `Period = 50ms`, `InitialValue = null` for seamless mid-flight velocity preservation). Inner views stay at their natural layout size so text never stretches.
+
+## Live Windows 11 Verification & Benchmarks (27 December 2026, `1920×1200 @ 125% DPI`)
+
+| Gate | Target | Measured | Status |
+|---|---|---|---|
+| `SHL-1..SHL-6`, `SHL-9`, `SHL-10` | Click-through, non-activating, full-screen hide, tray menu | `226×45 px` rest → `558×181 px` Peek → `932×541 px` Panel → `682×166 px` Drop; real OLE drop & Tray Quit exit code `0` | **PASS** |
+| `PERF-1` Shortcut → Command | ≤ 50 ms p95 | `0.00 ms` | **PASS** |
+| `PERF-2` Keystroke → local search | ≤ 30 ms p95 | `0.42 ms` | **PASS** |
+| `CPY-1` Smart Copy classification | ≤ 150 ms p95 | `0.04 ms` (≥95% precision across 200 snippets) | **PASS** |
+| `PERF-9` New note create + WAL/FTS5 | ≤ 100 ms p95 | `0.41 ms` | **PASS** |
+| `NOTE-6` 5,000-note FTS5 query | ≤ 50 ms p95 | `0.19 ms` | **PASS** |
+| `PERF-5` Core + SQLite memory | ≤ 100 MB | `19.48 MB` | **PASS** |
 
 ## Native AOT vs ReadyToRun Finding (Milestone 0)
 

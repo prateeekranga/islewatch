@@ -71,6 +71,10 @@ public sealed partial class IslandWindow : Window
     private string? _fixedMonitorName;
     private bool _hideInFullScreen = true;
     private bool _pinnedNotesVisible = true;
+    private double _panelOpacity = 0.88;
+    private bool _useDynamicAccent = true;
+    private nint _lastAttachedFgHwnd;
+    private readonly HashSet<string> _attachedAutoShownNoteIds = [];
     private double _currentDpiScale = 1.0;
     private IslandMetrics _lastRenderedMetrics = IslandMetrics.ForState(IslandState.Resting);
     private nint _foregroundWhenUnfocusedPanelOpened;
@@ -91,10 +95,12 @@ public sealed partial class IslandWindow : Window
     private IReadOnlyList<SearchHit> _currentSearchHits = [];
     private string _lastAiQuery = string.Empty;
     private string _lastAiAction = "ask";
+    private string _lastAiAnswer = string.Empty;
     private bool _lastAiUseWeb;
 
     // Notes & Media UI tracking
     private NoteRecord? _selectedNote;
+    private NoteType? _noteFilterType;
     private bool _noteDirty;
     private bool _suppressNoteChangeEvents;
     private CancellationTokenSource? _noteAutosaveCts;
@@ -277,6 +283,20 @@ public sealed partial class IslandWindow : Window
         PositionOnTargetMonitor();
     }
 
+    public void ApplyLookPreferences(double panelOpacity, bool useDynamicAccent, bool forceReducedMotion)
+    {
+        _panelOpacity = Math.Clamp(panelOpacity, 0.55, 1.0);
+        _useDynamicAccent = useDynamicAccent;
+        _animator.ForceReducedMotion = forceReducedMotion;
+        if (_services.StateMachine.CurrentState == IslandState.Panel && !IsHighContrastEnabled())
+        {
+            PillSurfaceBackdrop.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(_panelOpacity * 255), 0x0B, 0x0B, 0x0D));
+        }
+        UpdateSoundWaveRunningState();
+    }
+
+    public ClipboardPrivacyReader ClipboardReader => _clipboardReader;
+
     public void ResetTransientUiAfterErase()
     {
         foreach (var w in _pinnedNoteWindows.Values.ToList())
@@ -318,6 +338,10 @@ public sealed partial class IslandWindow : Window
         };
         _fixedMonitorName = await _services.Settings.GetAsync("general.fixed_monitor");
         _hideInFullScreen = await _services.Settings.GetBoolAsync("general.hide_fullscreen", true);
+        var opacityStr = await _services.Settings.GetAsync("look.panel_opacity");
+        if (double.TryParse(opacityStr, CultureInfo.InvariantCulture, out var op)) _panelOpacity = Math.Clamp(op, 0.55, 1.0);
+        _useDynamicAccent = await _services.Settings.GetBoolAsync("look.dynamic_accent", true);
+        _animator.ForceReducedMotion = await _services.Settings.GetBoolAsync("look.reduce_motion", false);
 
         bool preferCtrlAlt = GlobalHotkeyManager.HasMultipleKeyboardLayouts();
         var defaults = GlobalHotkeyManager.CreateDefaultBindings(preferCtrlAlt);
@@ -539,10 +563,10 @@ public sealed partial class IslandWindow : Window
                 _foregroundWhenUnfocusedPanelOpened = OverlayWindowInterop.GetForegroundWindowHandle();
             }
 
-            if (!_a11ySettings.HighContrast)
+            if (!IsHighContrastEnabled())
             {
                 PillSurfaceBackdrop.Background = transition.To == IslandState.Panel
-                    ? (Brush)Application.Current.Resources["SurfacePanelBrush"]
+                    ? new SolidColorBrush(Color.FromArgb((byte)Math.Round(_panelOpacity * 255), 0x0B, 0x0B, 0x0D))
                     : (Brush)Application.Current.Resources["SurfaceRestBrush"];
             }
 
@@ -734,12 +758,23 @@ public sealed partial class IslandWindow : Window
                 AlertIcon.Glyph = "\uE8BD";
                 AlertTitleText.Text = msg.Title;
                 AlertBodyText.Text = msg.Body;
+                // MSG-3: Clicking Open launches/activates the sending app
+                var openAppBtn = new Button { Content = "Open", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+                openAppBtn.Click += (_, _) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(msg.AppId))
+                    {
+                        WindowsShellHelper.LaunchAppByAumidOrPath(msg.AppId);
+                    }
+                    DismissCurrentAlert(wasIgnored: false);
+                };
                 var dismissBtn = new Button { Content = "Dismiss", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 dismissBtn.Click += (_, _) =>
                 {
                     _services.Messages.DismissMessage(msg.NotificationId);
                     DismissCurrentAlert(wasIgnored: false);
                 };
+                AlertActionsPanel.Children.Add(openAppBtn);
                 AlertActionsPanel.Children.Add(dismissBtn);
                 break;
 
@@ -759,6 +794,10 @@ public sealed partial class IslandWindow : Window
                 AlertIcon.Glyph = watch.State == WatchState.Finished ? "\uE73E" : "\uE7BA";
                 AlertTitleText.Text = watch.Headline;
                 AlertBodyText.Text = watch.State == WatchState.Finished ? "Watch finished" : "Needs attention";
+                if (watch.PlaySound)
+                {
+                    OverlayWindowInterop.PlayNotificationChime();
+                }
                 var openWinBtn = new Button { Content = "Open", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 openWinBtn.Click += (_, _) =>
                 {
@@ -772,6 +811,7 @@ public sealed partial class IslandWindow : Window
                 AlertIcon.Glyph = "\uE916";
                 AlertTitleText.Text = timer.Label;
                 AlertBodyText.Text = "Timer finished";
+                OverlayWindowInterop.PlayNotificationChime();
                 break;
 
             case ReminderDuePayload rem:
@@ -925,6 +965,14 @@ public sealed partial class IslandWindow : Window
             PositionOnTargetMonitor();
         }
 
+        // DEV-2: Update attached notes visibility when foreground window changes (zero extra timer overhead)
+        var currentFg = OverlayWindowInterop.GetForegroundWindowHandle();
+        if (currentFg != 0 && currentFg != _lastAttachedFgHwnd && !OverlayWindowInterop.IsOwnProcessWindow(currentFg))
+        {
+            _lastAttachedFgHwnd = currentFg;
+            _ = SyncAttachedNotesForForegroundAsync(currentFg);
+        }
+
         if (!_hideInFullScreen) return;
         // Never yank an explicitly-invoked Command or focused Panel away mid-interaction (SHL-6)
         if (state == IslandState.Command || (state == IslandState.Panel && _services.StateMachine.PanelFocusedByClick))
@@ -935,6 +983,67 @@ public sealed partial class IslandWindow : Window
         var monitor = MonitorService.ResolveTargetMonitor(_monitorMode, _fixedMonitorName);
         bool fullScreen = FullScreenDetector.ShouldHideForFullScreen(_interop.Handle, monitor);
         _services.StateMachine.SetFullScreenHidden(fullScreen);
+    }
+
+    private async Task SyncAttachedNotesForForegroundAsync(nint fgHwnd)
+    {
+        try
+        {
+            var winInfo = await Task.Run(() =>
+                WindowListService.ListOpenWindows(_interop.Handle).FirstOrDefault(w => w.Handle == fgHwnd)).ConfigureAwait(false);
+            var proc = winInfo?.ProcessName ?? string.Empty;
+            var title = winInfo?.Title ?? string.Empty;
+
+            var matching = await _services.Notes.GetAttachedNotesAsync(proc, title).ConfigureAwait(false);
+            var matchIds = matching.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_pinnedNotesVisible) return;
+
+                // Hide previously auto-shown attached notes whose window is no longer active
+                foreach (var id in _attachedAutoShownNoteIds.ToList())
+                {
+                    if (!matchIds.Contains(id))
+                    {
+                        if (_pinnedNoteWindows.TryGetValue(id, out var win))
+                        {
+                            win.SetVisibilityForScreenShare(false);
+                        }
+                        _attachedAutoShownNoteIds.Remove(id);
+                    }
+                }
+
+                // Show matching attached notes alongside the active project/app window
+                var mon = MonitorService.ResolveTargetMonitor(_monitorMode, _fixedMonitorName);
+                int offset = 0;
+                foreach (var note in matching)
+                {
+                    if (_pinnedNoteWindows.TryGetValue(note.Id, out var existing))
+                    {
+                        existing.SetVisibilityForScreenShare(true);
+                    }
+                    else
+                    {
+                        int wPx = (int)Math.Round(290 * mon.DpiScale);
+                        int hPx = (int)Math.Round(220 * mon.DpiScale);
+                        var pin = new NotePinRecord(
+                            note.Id,
+                            mon.DeviceName,
+                            mon.WorkLeftPx + mon.WorkWidthPx - wPx - 24,
+                            mon.WorkTopPx + 72 + (offset * 40),
+                            wPx,
+                            hPx,
+                            true,
+                            false);
+                        OpenPinnedNoteWindow(note, pin);
+                        offset++;
+                    }
+                    _attachedAutoShownNoteIds.Add(note.Id);
+                }
+            });
+        }
+        catch { /* isolate background window lookup */ }
     }
 
     private bool IsHighContrastEnabled()

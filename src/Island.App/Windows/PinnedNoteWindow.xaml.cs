@@ -87,12 +87,20 @@ public sealed partial class PinnedNoteWindow : Window
         else AppWindow.Hide();
     }
 
+    public void ApplyUpdatedNote(NoteRecord updated)
+    {
+        _loading = true;
+        _note = updated;
+        ApplyStyleAndContent();
+        _loading = false;
+    }
+
     private void ApplyStyleAndContent()
     {
         PinTitleBox.Text = _note.Title;
         PinBodyBox.Text = _note.Body;
         PinBodyBox.Visibility = _pin.Collapsed ? Visibility.Collapsed : Visibility.Visible;
-        PinBodyBox.FontSize = _note.Style.FontSize;
+        PinBodyBox.FontSize = Math.Clamp(_note.Style.FontSize, 10, 26);
         PinBodyBox.FontFamily = _note.Type == NoteType.Code
             ? new FontFamily("Cascadia Code, Consolas")
             : new FontFamily(_note.Style.FontFamily);
@@ -103,6 +111,7 @@ public sealed partial class PinnedNoteWindow : Window
             NoteRootGrid.Background = new SolidColorBrush(color);
         }
 
+        OverlayWindowInterop.SetWindowOpacity(_hwnd, _note.Style.Opacity);
         UpdateSecretBanner(_note.Body);
     }
 

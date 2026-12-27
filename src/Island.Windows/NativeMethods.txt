@@ -6,6 +6,7 @@ GetWindowLongPtr
 SetWindowLongPtr
 SetLayeredWindowAttributes
 SetWindowPos
+MessageBeep
 ShowWindow
 GetForegroundWindow
 SetForegroundWindow

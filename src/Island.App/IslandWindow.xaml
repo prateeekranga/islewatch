@@ -363,10 +363,11 @@
                         <StackPanel x:Name="CommandResultsList" Spacing="4" />
                     </ScrollViewer>
 
-                    <Grid x:Name="CommandAiResultPanel" Visibility="Collapsed" MaxHeight="340">
+                    <Grid x:Name="CommandAiResultPanel" Visibility="Collapsed" MaxHeight="360">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
@@ -375,9 +376,10 @@
                             <ProgressRing x:Name="AiThinkingRing" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
                             <TextBlock x:Name="AiStatusLabel" Text="" Foreground="{StaticResource AccentDefaultBrush}" FontSize="12" FontWeight="SemiBold" />
                             <Button x:Name="AiCancelBtn" Content="Cancel (Esc)" Style="{StaticResource PillActionButtonStyle}" Visibility="Collapsed" Click="AiCancel_Click" />
+                            <Button x:Name="AiOpenSettingsBtn" Content="Open Settings > AI" Style="{StaticResource PillActionButtonStyle}" Visibility="Collapsed" Click="TraySettings_Click" />
                         </StackPanel>
 
-                        <ScrollViewer Grid.Row="1" MaxHeight="210">
+                        <ScrollViewer Grid.Row="1" MaxHeight="185">
                             <TextBlock
                                 x:Name="AiResponseText"
                                 Foreground="{StaticResource TextPrimaryBrush}"
@@ -397,6 +399,16 @@
                             <Button Content="Think harder" Style="{StaticResource PillActionButtonStyle}" Click="AiThinkHarder_Click" />
                             <Button Content="Save as note" Style="{StaticResource PillActionButtonStyle}" Click="AiSaveAsNote_Click" />
                         </StackPanel>
+
+                        <!-- AI-7: Ask a follow-up -->
+                        <Grid x:Name="AiFollowUpBar" Grid.Row="4" ColumnSpacing="6" Margin="0,6,0,0" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="AiFollowUpBox" PlaceholderText="Ask a follow-up…" FontSize="12" KeyDown="AiFollowUpBox_KeyDown" />
+                            <Button Grid.Column="1" Content="Ask" Style="{StaticResource PillActionButtonStyle}" Click="AiFollowUpSend_Click" />
+                        </Grid>
                     </Grid>
                 </Grid>
             </Grid>
@@ -466,14 +478,20 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Active Watches + Quick Start -->
+                            <!-- Active Watches + Quick Start (PRD §6.6 Flow Step 3 mode picker) -->
                             <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="14">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <TextBlock Text="Watch This" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                                            <Button Content="Watch region (Alt+Shift+W)" Style="{StaticResource PillActionButtonStyle}" Click="QuickStartWatch_Click" />
-                                            <Button Content="Screenshot (Alt+Shift+S)" Style="{StaticResource PillActionButtonStyle}" Click="QuickScreenshotTool_Click" />
+                                            <ComboBox x:Name="WatchModeCombo" Width="156" SelectedIndex="0" SelectionChanged="WatchModeCombo_SelectionChanged" ToolTipService.ToolTip="Watch mode">
+                                                <ComboBoxItem Content="Progress (100%)" Tag="Progress" />
+                                                <ComboBoxItem Content="Text appears" Tag="TextAppears" />
+                                                <ComboBoxItem Content="Any change" Tag="AnyChange" />
+                                            </ComboBox>
+                                            <TextBox x:Name="WatchTargetWordBox" Width="110" PlaceholderText="Word to watch…" Visibility="Collapsed" />
+                                            <Button Content="Watch region" Style="{StaticResource PillActionButtonStyle}" Click="QuickStartWatch_Click" ToolTipService.ToolTip="Draw box to watch" />
+                                            <Button Content="Screenshot" Style="{StaticResource PillActionButtonStyle}" Click="QuickScreenshotTool_Click" ToolTipService.ToolTip="Alt+Shift+S" />
                                         </StackPanel>
                                     </Grid>
                                     <StackPanel x:Name="NowWatchesList" Spacing="6" />
@@ -573,9 +591,10 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left notes list + FTS5 search + filters -->
+                        <!-- Left notes list + FTS5 search + type filter (NOTE-6) -->
                         <Grid Grid.Column="0">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -583,50 +602,76 @@
 
                             <TextBox x:Name="NotesSearchBox" PlaceholderText="Search notes or #tag…" TextChanged="NotesSearchBox_TextChanged" />
 
-                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="0,6">
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="0,6,0,4">
                                 <Button Content="+ New" Style="{StaticResource PillActionButtonStyle}" Click="NotesNew_Click" />
                                 <Button Content="Templates" Style="{StaticResource PillActionButtonStyle}" Click="NotesTemplates_Click" />
                                 <Button Content="Export" Style="{StaticResource PillActionButtonStyle}" Click="NotesExportAll_Click" />
                             </StackPanel>
 
-                            <ScrollViewer Grid.Row="2">
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="3" Margin="0,0,0,6">
+                                <Button Content="All" Tag="All" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="NoteTypeFilter_Click" />
+                                <Button Content="Text" Tag="Text" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="NoteTypeFilter_Click" />
+                                <Button Content="Check" Tag="Checklist" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="NoteTypeFilter_Click" />
+                                <Button Content="Code" Tag="Code" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="NoteTypeFilter_Click" />
+                                <Button Content="Src" Tag="Source" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="NoteTypeFilter_Click" />
+                            </StackPanel>
+
+                            <ScrollViewer Grid.Row="3">
                                 <StackPanel x:Name="NotesListPanel" Spacing="4" />
                             </ScrollViewer>
                         </Grid>
 
-                        <!-- Right live note editor (1s autosave, secret check, pin, copy code) -->
-                        <Border Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                        <!-- Right live note editor (1s autosave, style, language, reminder, attach, thoughts, secret check) -->
+                        <Border x:Name="NoteEditorCard" Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="10">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                <Grid Grid.Row="0" Margin="0,0,0,4">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="NoteTitleBox" PlaceholderText="Note title…" BorderThickness="0" Background="Transparent" FontSize="15" FontWeight="SemiBold" TextChanged="NoteEditor_TextChanged" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                                        <ComboBox x:Name="NoteTypeCombo" Width="98" SelectionChanged="NoteTypeCombo_SelectionChanged">
+                                    <TextBox x:Name="NoteTitleBox" PlaceholderText="Note title…" BorderThickness="0" Background="Transparent" FontSize="14" FontWeight="SemiBold" TextChanged="NoteEditor_TextChanged" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3">
+                                        <ComboBox x:Name="NoteTypeCombo" Width="88" SelectionChanged="NoteTypeCombo_SelectionChanged">
                                             <ComboBoxItem Content="Text" Tag="Text" />
                                             <ComboBoxItem Content="Checklist" Tag="Checklist" />
                                             <ComboBoxItem Content="Code" Tag="Code" />
                                             <ComboBoxItem Content="Source" Tag="Source" />
                                         </ComboBox>
-                                        <Button Content="Pin" Style="{StaticResource PillActionButtonStyle}" Click="PinSelectedNote_Click" ToolTipService.ToolTip="Pin to desktop" />
-                                        <Button Content="Copy" Style="{StaticResource PillActionButtonStyle}" Click="CopySelectedNote_Click" ToolTipService.ToolTip="Copy exact text/code" />
-                                        <Button Content="Delete" Style="{StaticResource PillActionButtonStyle}" Click="DeleteSelectedNote_Click" />
+                                        <ComboBox x:Name="NoteLanguageCombo" Width="76" Visibility="Collapsed" SelectionChanged="NoteLanguageCombo_SelectionChanged" ToolTipService.ToolTip="Code language">
+                                            <ComboBoxItem Content="csharp" />
+                                            <ComboBoxItem Content="typescript" />
+                                            <ComboBoxItem Content="python" />
+                                            <ComboBoxItem Content="sql" />
+                                            <ComboBoxItem Content="json" />
+                                            <ComboBoxItem Content="bash" />
+                                            <ComboBoxItem Content="powershell" />
+                                            <ComboBoxItem Content="plain" />
+                                        </ComboBox>
+                                        <Button Content="Style" Padding="7,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="NoteStyle_Click" ToolTipService.ToolTip="Colour, font, size, opacity (NOTE-5)" />
+                                        <Button Content="Pin" Padding="7,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="PinSelectedNote_Click" ToolTipService.ToolTip="Pin to desktop" />
+                                        <Button Content="Copy" Padding="7,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="CopySelectedNote_Click" ToolTipService.ToolTip="Copy exact text/code" />
+                                        <Button Content="Del" Padding="7,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="DeleteSelectedNote_Click" ToolTipService.ToolTip="Move to 30-day bin" />
                                     </StackPanel>
                                 </Grid>
 
-                                <!-- Secret warning (DEV-3) + Source link bar (RES-3) -->
+                                <!-- Secret warning (DEV-3) + Large paste (>1MB) + Source link bar (RES-3) -->
                                 <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,4">
                                     <Border x:Name="NoteSecretWarningBanner" Background="#33FF5C5C" CornerRadius="8" Padding="8,4" Visibility="Collapsed">
                                         <TextBlock x:Name="NoteSecretWarningText" Foreground="{StaticResource StatusBadBrush}" FontSize="11" TextWrapping="Wrap" />
+                                    </Border>
+                                    <Border x:Name="NoteLargePasteBanner" Background="#33FFB340" CornerRadius="8" Padding="8,4" Visibility="Collapsed">
+                                        <Grid>
+                                            <TextBlock Text="Text exceeds 1 MB — save to File Shelf as a .txt file instead?" Foreground="{StaticResource StatusWarnBrush}" FontSize="11" VerticalAlignment="Center" />
+                                            <Button Content="Save to Shelf" HorizontalAlignment="Right" Padding="6,2" FontSize="10" Style="{StaticResource PillActionButtonStyle}" Click="SaveLargePasteToShelf_Click" />
+                                        </Grid>
                                     </Border>
                                     <StackPanel x:Name="NoteSourceBar" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
                                         <TextBlock Text="Source:" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" VerticalAlignment="Center" />
@@ -644,11 +689,26 @@
                                     PlaceholderText="Write a note, checklist (- [ ] item), or paste code…"
                                     TextChanged="NoteEditor_TextChanged" />
 
-                                <Grid Grid.Row="3" Margin="0,6,0,0">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBox x:Name="NoteTagsBox" Width="170" PlaceholderText="#tags comma separated" FontSize="11" TextChanged="NoteEditor_TextChanged" />
-                                        <Button Content="Save as template" Style="{StaticResource PillActionButtonStyle}" Click="SaveNoteAsTemplate_Click" />
-                                        <Button Content="Ask AI" Style="{StaticResource PillActionButtonStyle}" Click="AskAiAboutNote_Click" />
+                                <!-- RES-1: Separate "My thoughts" area for Source notes -->
+                                <TextBox
+                                    x:Name="NoteThoughtsBox"
+                                    Grid.Row="3"
+                                    Margin="0,6,0,0"
+                                    Height="52"
+                                    AcceptsReturn="True"
+                                    TextWrapping="Wrap"
+                                    PlaceholderText="My thoughts on this source…"
+                                    FontSize="12"
+                                    Visibility="Collapsed"
+                                    TextChanged="NoteEditor_TextChanged" />
+
+                                <Grid Grid.Row="4" Margin="0,6,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBox x:Name="NoteTagsBox" Width="118" PlaceholderText="#tags" FontSize="11" TextChanged="NoteEditor_TextChanged" />
+                                        <Button Content="Remind" Padding="6,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="NoteRemind_Click" ToolTipService.ToolTip="Set note reminder (NOTE-10)" />
+                                        <Button Content="Attach" Padding="6,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="NoteAttach_Click" ToolTipService.ToolTip="Attach note to app/window title (DEV-2)" />
+                                        <Button Content="Save as template" Padding="6,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="SaveNoteAsTemplate_Click" />
+                                        <Button Content="Ask AI" Padding="6,3" FontSize="11" Style="{StaticResource PillActionButtonStyle}" Click="AskAiAboutNote_Click" />
                                     </StackPanel>
                                     <TextBlock x:Name="NoteSaveStatusText" Text="Saved" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
@@ -663,8 +723,22 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid Margin="0,0,0,8">
-                            <TextBlock Text="Drop files onto the pill to hold them. Drag items out to copy (hold Shift to move)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
-                            <Button Content="Clear unpinned" HorizontalAlignment="Right" Style="{StaticResource PillActionButtonStyle}" Click="ShelfClearUnpinned_Click" />
+                            <TextBlock Text="Drop files onto the pill to hold. Drag out to copy (Shift to move)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                <Border
+                                    x:Name="ShelfDragAllChip"
+                                    Background="#284C9BFF"
+                                    BorderBrush="#664C9BFF"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,4"
+                                    CanDrag="True"
+                                    DragStarting="ShelfDragAll_DragStarting"
+                                    ToolTipService.ToolTip="Drag all held files out into any app (FILE-2)">
+                                    <TextBlock Text="⠿ Drag all" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                </Border>
+                                <Button Content="Clear unpinned" Style="{StaticResource PillActionButtonStyle}" Click="ShelfClearUnpinned_Click" />
+                            </StackPanel>
                         </Grid>
                         <ScrollViewer Grid.Row="1">
                             <StackPanel x:Name="ShelfItemsPanel" Spacing="6" />

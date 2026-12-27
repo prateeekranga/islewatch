@@ -307,17 +307,20 @@ public sealed partial class IslandWindow
         AiCitationsPanel.Children.Clear();
         AiCitationsPanel.Visibility = Visibility.Collapsed;
         AiResultActionsBar.Visibility = Visibility.Collapsed;
+        AiFollowUpBar.Visibility = Visibility.Collapsed;
+        AiOpenSettingsBtn.Visibility = Visibility.Collapsed;
         AiThinkingRing.IsActive = true;
         AiThinkingRing.Visibility = Visibility.Visible;
         AiCancelBtn.Visibility = Visibility.Visible;
         AiStatusLabel.Text = useWebSearch || thinkHarder ? "Thinking deeply…" : "Working…";
-        _services.StateMachine.SetCommandContentHeight(380);
+        _services.StateMachine.SetCommandContentHeight(400);
 
         if (!_services.HasApiKey)
         {
             AiThinkingRing.IsActive = false;
             AiThinkingRing.Visibility = Visibility.Collapsed;
             AiCancelBtn.Visibility = Visibility.Collapsed;
+            AiOpenSettingsBtn.Visibility = Visibility.Visible;
             AiStatusLabel.Text = "Add an AI key to use this";
             AiResponseText.Text = "Open Settings > AI to add your Anthropic API key. Local search, calculator, timers, notes, file shelf, and Watch This all work without a key.";
             return;
@@ -403,6 +406,7 @@ public sealed partial class IslandWindow
 
             if (ReferenceEquals(_aiCts, myCts))
             {
+                _lastAiAnswer = sb.ToString();
                 AiStatusLabel.Text = "Done";
             }
         }
@@ -418,6 +422,10 @@ public sealed partial class IslandWindow
             if (ReferenceEquals(_aiCts, myCts))
             {
                 AiStatusLabel.Text = ClaudeProvider.MapFriendlyError(ex);
+                if (AiStatusLabel.Text.Contains("key", StringComparison.OrdinalIgnoreCase))
+                {
+                    AiOpenSettingsBtn.Visibility = Visibility.Visible;
+                }
             }
             _services.Logger.Warn("AI", ex.GetType().Name);
         }
@@ -431,7 +439,9 @@ public sealed partial class IslandWindow
                 AiThinkingRing.Visibility = Visibility.Collapsed;
                 AiCancelBtn.Visibility = Visibility.Collapsed;
                 AiReplaceBtn.Visibility = _capturedSelection is not null ? Visibility.Visible : Visibility.Collapsed;
-                AiResultActionsBar.Visibility = !string.IsNullOrWhiteSpace(AiResponseText.Text) ? Visibility.Visible : Visibility.Collapsed;
+                bool hasText = !string.IsNullOrWhiteSpace(AiResponseText.Text);
+                AiResultActionsBar.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+                AiFollowUpBar.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
             }
         }
     }
@@ -507,6 +517,32 @@ public sealed partial class IslandWindow
         if (string.IsNullOrWhiteSpace(AiResponseText.Text)) return;
         await _services.Notes.CreateNoteAsync(NoteType.Text, string.IsNullOrWhiteSpace(_lastAiQuery) ? "AI Result" : _lastAiQuery, AiResponseText.Text);
         PublishToast("Notes", "Saved AI answer as a note.");
+    }
+
+    private async void AiFollowUpBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await SendAiFollowUpAsync();
+        }
+    }
+
+    private async void AiFollowUpSend_Click(object sender, RoutedEventArgs e) => await SendAiFollowUpAsync();
+
+    private async Task SendAiFollowUpAsync()
+    {
+        var followUp = AiFollowUpBox.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(followUp)) return;
+        AiFollowUpBox.Text = string.Empty;
+
+        // Carry prior AI answer cleanly as untrusted context so follow-ups stay accurate (AI-7)
+        _attachedCustomLabel = "Previous answer";
+        _attachedCustomText = _lastAiAnswer;
+        _capturedSelection = null;
+        _attachedFilePath = null;
+        UpdateCommandAttachmentChip();
+        await RunCommandAiAsync(followUp, "ask", _lastAiUseWeb, thinkHarder: false);
     }
 
     // ==================== DRAG & DROP (FILE-1..FILE-11) ====================
@@ -791,6 +827,19 @@ public sealed partial class IslandWindow
 
     public void LaunchWatchThisSelection()
     {
+        var modeTag = (WatchModeCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Progress";
+        var watchMode = modeTag switch
+        {
+            "TextAppears" => WatchMode.TextAppears,
+            "AnyChange" => WatchMode.AnyChange,
+            _ => WatchMode.Progress
+        };
+        var targetWord = WatchTargetWordBox?.Text?.Trim();
+        if (watchMode == WatchMode.TextAppears && string.IsNullOrWhiteSpace(targetWord))
+        {
+            watchMode = WatchMode.Progress;
+        }
+
         var selector = new RegionSelectorWindow("Watch This — draw a box around a progress bar or status", async rect =>
         {
             var attached = ScreenCaptureAndOcrService.AttachToWindowAtScreenRect(rect.X, rect.Y, rect.Width, rect.Height, _interop.Handle);
@@ -800,12 +849,17 @@ public sealed partial class IslandWindow
                 return;
             }
 
-            // High #10: Honor configured watch.stuck_minutes from Settings!
+            // Honor configured watch.stuck_minutes, watch.play_sound, and watch.open_window (WAT-8)
             int stuckMins = await _services.Settings.GetIntAsync("watch.stuck_minutes", 3);
-            var (started, msg, _) = _services.Watch.StartWatch(
+            bool playSound = await _services.Settings.GetBoolAsync("watch.play_sound", true);
+            bool openWindow = await _services.Settings.GetBoolAsync("watch.open_window", false);
+            var (_, msg, _) = _services.Watch.StartWatch(
                 attached,
-                WatchMode.Progress,
-                stuckThreshold: TimeSpan.FromMinutes(Math.Clamp(stuckMins, 1, 60)));
+                watchMode,
+                targetText: targetWord,
+                stuckThreshold: TimeSpan.FromMinutes(Math.Clamp(stuckMins, 1, 60)),
+                playSoundOnFinish: playSound,
+                bringToFrontOnFinish: openWindow);
             PublishToast("Watch This", msg);
             UpdateRestingClockAndDots();
         });

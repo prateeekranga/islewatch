@@ -7,6 +7,7 @@ using Island.Core.Events;
 using Island.Core.Notes;
 using Island.Core.Shelf;
 using Island.Core.Tasks;
+using Island.Features.Workspace;
 using Island.Storage.Repositories;
 using Island.Windows.Interop;
 using Island.Windows.Media;
@@ -138,8 +139,10 @@ public sealed partial class IslandWindow
         NowMediaTitle.Text = snap.Title;
         NowMediaSubtitle.Text = $"{snap.Artist} · {snap.AppName}";
 
-        // Accent colour checked for 4.5:1 contrast by MediaSessionBridge (MED-4)
-        var accentBrush = new SolidColorBrush(Color.FromArgb(255, snap.AccentColor.R, snap.AccentColor.G, snap.AccentColor.B));
+        // Accent colour checked for 4.5:1 contrast by MediaSessionBridge (MED-4), respects Settings > Look
+        var accentBrush = _useDynamicAccent
+            ? new SolidColorBrush(Color.FromArgb(255, snap.AccentColor.R, snap.AccentColor.G, snap.AccentColor.B))
+            : (Brush)Application.Current.Resources["AccentDefaultBrush"];
         WaveBar1.Background = accentBrush;
         WaveBar2.Background = accentBrush;
         WaveBar3.Background = accentBrush;
@@ -180,6 +183,13 @@ public sealed partial class IslandWindow
 
     // ==================== WATCHES & TIMERS UI ====================
 
+    private void WatchModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (WatchTargetWordBox is null) return;
+        var tag = (WatchModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        WatchTargetWordBox.Visibility = tag == "TextAppears" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateWatchesUi()
     {
         UpdateRestingClockAndDots();
@@ -190,7 +200,7 @@ public sealed partial class IslandWindow
         {
             NowWatchesList.Children.Add(new TextBlock
             {
-                Text = "No active watches. Press Alt+Shift+W to watch a progress bar or status.",
+                Text = "No active watches. Pick a mode above or press the Watch shortcut to draw a box.",
                 Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"],
                 FontSize = 12
             });
@@ -198,7 +208,11 @@ public sealed partial class IslandWindow
             return;
         }
 
-        PeekStatusRow.Text = string.Join(" · ", watches.Select(w => $"{w.AppName}: {w.StatusLine}"));
+        PeekStatusRow.Text = string.Join(" · ", watches.Select(w =>
+        {
+            var eta = FormatEta(w.EstimatedTimeLeft);
+            return eta is not null ? $"{w.AppName}: {w.StatusLine} ({eta})" : $"{w.AppName}: {w.StatusLine}";
+        }));
 
         foreach (var w in watches)
         {
@@ -206,8 +220,10 @@ public sealed partial class IslandWindow
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var etaStr = FormatEta(w.EstimatedTimeLeft);
+            var titleLine = etaStr is not null ? $"{w.AppName} — {w.StatusLine} · {etaStr}" : $"{w.AppName} — {w.StatusLine}";
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = $"{w.AppName} — {w.StatusLine}", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            stack.Children.Add(new TextBlock { Text = titleLine, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             if (w.ProgressPercent.HasValue)
             {
                 stack.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = w.ProgressPercent.Value, Margin = new Thickness(0, 4, 0, 0) });
@@ -223,6 +239,14 @@ public sealed partial class IslandWindow
 
             NowWatchesList.Children.Add(row);
         }
+    }
+
+    private static string? FormatEta(TimeSpan? eta)
+    {
+        if (eta is null || eta.Value <= TimeSpan.Zero) return null;
+        return eta.Value.TotalMinutes >= 1
+            ? $"~{(int)eta.Value.TotalMinutes}m {eta.Value.Seconds}s left"
+            : $"~{Math.Max(1, (int)Math.Ceiling(eta.Value.TotalSeconds))}s left";
     }
 
     private async void AddQuickTimer_Click(object sender, RoutedEventArgs e)
@@ -428,11 +452,20 @@ public sealed partial class IslandWindow
             }
             grid.Children.Add(stack);
 
+            var msgActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            if (!string.IsNullOrWhiteSpace(m.AppId))
+            {
+                var openBtn = new Button { Content = "Open", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+                var appId = m.AppId;
+                openBtn.Click += (_, _) => WindowsShellHelper.LaunchAppByAumidOrPath(appId);
+                msgActions.Children.Add(openBtn);
+            }
             var dismiss = new Button { Content = "Dismiss", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
             var id = m.NotificationId;
             dismiss.Click += (_, _) => _services.Messages.DismissMessage(id);
-            Grid.SetColumn(dismiss, 1);
-            grid.Children.Add(dismiss);
+            msgActions.Children.Add(dismiss);
+            Grid.SetColumn(msgActions, 1);
+            grid.Children.Add(msgActions);
 
             card.Child = grid;
             MessagesListPanel.Children.Add(card);
@@ -523,7 +556,7 @@ public sealed partial class IslandWindow
         IReadOnlyList<NoteRecord> notes;
         try
         {
-            notes = await _services.Notes.SearchAsync(query, tag: tagFilter, ct: ct);
+            notes = await _services.Notes.SearchAsync(query, type: _noteFilterType, tag: tagFilter, ct: ct);
         }
         catch (OperationCanceledException)
         {
@@ -545,7 +578,29 @@ public sealed partial class IslandWindow
                 Padding = new Thickness(8, 6, 8, 6),
                 CornerRadius = new CornerRadius(8),
                 Background = isSelected ? new SolidColorBrush(Color.FromArgb(48, 76, 155, 255)) : new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-                BorderThickness = new Thickness(0)
+                BorderThickness = new Thickness(0),
+                CanDrag = true // FILE-11: drag note out to get text OR .md file in a folder!
+            };
+            var captured = note;
+            btn.DragStarting += async (_, dragArgs) =>
+            {
+                var deferral = dragArgs.GetDeferral();
+                try
+                {
+                    dragArgs.AllowedOperations = DataPackageOperation.Copy;
+                    dragArgs.Data.RequestedOperation = DataPackageOperation.Copy;
+                    var md = MarkdownNoteExporter.RenderNoteMarkdown(captured);
+                    dragArgs.Data.SetText(string.IsNullOrWhiteSpace(captured.Body) ? captured.Title : captured.Body);
+                    var tempDir = Path.Combine(Path.GetTempPath(), "IslandApp-NoteDrag");
+                    var exportedPath = await MarkdownNoteExporter.ExportNoteToDirectoryAsync(captured, tempDir);
+                    var sf = await StorageFile.GetFileFromPathAsync(exportedPath);
+                    dragArgs.Data.SetStorageItems([sf], readOnly: true);
+                }
+                catch { }
+                finally
+                {
+                    deferral.Complete();
+                }
             };
             var stack = new StackPanel { Spacing = 1 };
             stack.Children.Add(new TextBlock
@@ -555,14 +610,16 @@ public sealed partial class IslandWindow
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
+            var meta = $"{note.Type} · {note.UpdatedUtc.ToLocalTime():MMM d HH:mm}";
+            if (note.RemindUtc.HasValue) meta += " · ⏰";
+            if (!string.IsNullOrWhiteSpace(note.AttachApp) || !string.IsNullOrWhiteSpace(note.AttachTitleContains)) meta += " · 📎";
             stack.Children.Add(new TextBlock
             {
-                Text = $"{note.Type} · {note.UpdatedUtc.ToLocalTime():MMM d HH:mm}",
+                Text = meta,
                 FontSize = 10,
                 Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"]
             });
             btn.Content = stack;
-            var captured = note;
             btn.Click += (_, _) => LoadNoteIntoEditor(captured);
             NotesListPanel.Children.Add(btn);
         }
@@ -570,6 +627,22 @@ public sealed partial class IslandWindow
         if (_selectedNote is null && notes.Count > 0)
         {
             LoadNoteIntoEditor(notes[0]);
+        }
+    }
+
+    private void NoteTypeFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && b.Tag is string tag)
+        {
+            _noteFilterType = tag switch
+            {
+                "Text" => NoteType.Text,
+                "Checklist" => NoteType.Checklist,
+                "Code" => NoteType.Code,
+                "Source" => NoteType.Source,
+                _ => null
+            };
+            _ = RefreshNotesListAsync();
         }
     }
 
@@ -589,6 +662,7 @@ public sealed partial class IslandWindow
             Title = NoteTitleBox.Text ?? string.Empty,
             Body = NoteBodyBox.Text ?? string.Empty,
             SourceUrl = string.IsNullOrWhiteSpace(NoteSourceUrlBox.Text) ? null : NoteSourceUrlBox.Text.Trim(),
+            Thoughts = string.IsNullOrWhiteSpace(NoteThoughtsBox.Text) ? null : NoteThoughtsBox.Text,
             Tags = tags
         };
         _selectedNote = toSave;
@@ -611,10 +685,12 @@ public sealed partial class IslandWindow
         NoteBodyBox.Text = note.Body;
         NoteTagsBox.Text = string.Join(", ", note.Tags.Select(t => $"#{t}"));
         NoteSourceUrlBox.Text = note.SourceUrl ?? string.Empty;
+        NoteThoughtsBox.Text = note.Thoughts ?? string.Empty;
         NoteSourceBar.Visibility = note.Type == NoteType.Source ? Visibility.Visible : Visibility.Collapsed;
-        NoteBodyBox.FontFamily = note.Type == NoteType.Code
-            ? new FontFamily("Cascadia Code, Consolas")
-            : new FontFamily("Segoe UI Variable");
+        NoteThoughtsBox.Visibility = note.Type == NoteType.Source ? Visibility.Visible : Visibility.Collapsed;
+        NoteLanguageCombo.Visibility = note.Type == NoteType.Code ? Visibility.Visible : Visibility.Collapsed;
+        SelectNoteLanguage(note.Language);
+        ApplyNoteStyleToEditor(note);
 
         NoteTypeCombo.SelectedIndex = note.Type switch
         {
@@ -625,8 +701,56 @@ public sealed partial class IslandWindow
         };
 
         UpdateSecretWarningBanner(note.Body);
-        NoteSaveStatusText.Text = "Saved";
+        UpdateLargePasteBanner(note.Body);
+        UpdateNoteStatusIndicator(note, "Saved");
         _suppressNoteChangeEvents = false;
+    }
+
+    private void ApplyNoteStyleToEditor(NoteRecord note)
+    {
+        NoteBodyBox.FontSize = Math.Clamp(note.Style.FontSize, 10, 24);
+        NoteBodyBox.FontFamily = note.Type == NoteType.Code
+            ? new FontFamily("Cascadia Code, Consolas")
+            : new FontFamily(string.IsNullOrWhiteSpace(note.Style.FontFamily) ? "Segoe UI Variable" : note.Style.FontFamily);
+
+        if (TryParseHexColor(note.Style.ColorHex, out var c))
+        {
+            NoteEditorCard.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(note.Style.Opacity, 0.5, 1.0) * 235), c.R, c.G, c.B));
+        }
+        else
+        {
+            NoteEditorCard.Background = (Brush)Application.Current.Resources["SurfaceCardBrush"];
+        }
+
+        if (_pinnedNoteWindows.TryGetValue(note.Id, out var pinned))
+        {
+            pinned.ApplyUpdatedNote(note);
+        }
+    }
+
+    private void SelectNoteLanguage(string? language)
+    {
+        var target = string.IsNullOrWhiteSpace(language) ? "plain" : language.ToLowerInvariant();
+        for (int i = 0; i < NoteLanguageCombo.Items.Count; i++)
+        {
+            if (NoteLanguageCombo.Items[i] is ComboBoxItem item &&
+                string.Equals(item.Content?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                NoteLanguageCombo.SelectedIndex = i;
+                return;
+            }
+        }
+        NoteLanguageCombo.SelectedIndex = NoteLanguageCombo.Items.Count - 1;
+    }
+
+    private void NoteLanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressNoteChangeEvents || _selectedNote is null) return;
+        if (NoteLanguageCombo.SelectedItem is ComboBoxItem item)
+        {
+            _selectedNote = _selectedNote with { Language = item.Content?.ToString() };
+            ScheduleNoteAutosave();
+        }
     }
 
     private void NoteEditor_TextChanged(object sender, TextChangedEventArgs e)
@@ -640,13 +764,67 @@ public sealed partial class IslandWindow
             if (isCode)
             {
                 _selectedNote = _selectedNote with { Type = NoteType.Code, Language = lang };
+                _suppressNoteChangeEvents = true;
                 NoteTypeCombo.SelectedIndex = 2;
-                NoteBodyBox.FontFamily = new FontFamily("Cascadia Code, Consolas");
+                NoteLanguageCombo.Visibility = Visibility.Visible;
+                SelectNoteLanguage(lang);
+                ApplyNoteStyleToEditor(_selectedNote);
+                _suppressNoteChangeEvents = false;
             }
         }
 
         UpdateSecretWarningBanner(NoteBodyBox.Text);
+        UpdateLargePasteBanner(NoteBodyBox.Text);
         ScheduleNoteAutosave();
+    }
+
+    private void UpdateLargePasteBanner(string? body)
+    {
+        bool tooLarge = body is not null && Encoding.UTF8.GetByteCount(body) > NotesService.MaxInlinePasteBytes;
+        NoteLargePasteBanner.Visibility = tooLarge ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void SaveLargePasteToShelf_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedNote is null || string.IsNullOrEmpty(NoteBodyBox.Text)) return;
+        var bytes = Encoding.UTF8.GetBytes(NoteBodyBox.Text);
+        var name = string.IsNullOrWhiteSpace(_selectedNote.Title) ? "large-note.txt" : $"{_selectedNote.Title}.txt";
+        await _services.Shelf.HoldVirtualBytesAsync(name, bytes);
+        NoteBodyBox.Text = NoteBodyBox.Text[..Math.Min(2000, NoteBodyBox.Text.Length)] + "\n\n[Full >1 MB text saved as a file on File Shelf]";
+        NoteLargePasteBanner.Visibility = Visibility.Collapsed;
+        PublishToast("File Shelf", $"Saved {name} to File Shelf.");
+    }
+
+    private void UpdateNoteStatusIndicator(NoteRecord note, string saveLabel)
+    {
+        if (note.Type == NoteType.Checklist)
+        {
+            var (done, total) = CountChecklistProgress(NoteBodyBox.Text ?? string.Empty);
+            NoteSaveStatusText.Text = total > 0 ? $"{done}/{total} done · {saveLabel}" : saveLabel;
+        }
+        else
+        {
+            NoteSaveStatusText.Text = saveLabel;
+        }
+    }
+
+    private static (int Done, int Total) CountChecklistProgress(string text)
+    {
+        int done = 0, total = 0;
+        foreach (var rawLine in text.Split('\n'))
+        {
+            var line = rawLine.TrimStart();
+            if (line.StartsWith("- [x]", StringComparison.OrdinalIgnoreCase) || line.StartsWith("* [x]", StringComparison.OrdinalIgnoreCase))
+            {
+                done++;
+                total++;
+            }
+            else if (line.StartsWith("- [ ]", StringComparison.Ordinal) || line.StartsWith("* [ ]", StringComparison.Ordinal))
+            {
+                total++;
+            }
+        }
+        return (done, total);
     }
 
     private void NoteTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -661,10 +839,164 @@ public sealed partial class IslandWindow
         };
         _selectedNote = _selectedNote with { Type = nextType };
         NoteSourceBar.Visibility = nextType == NoteType.Source ? Visibility.Visible : Visibility.Collapsed;
-        NoteBodyBox.FontFamily = nextType == NoteType.Code
-            ? new FontFamily("Cascadia Code, Consolas")
-            : new FontFamily("Segoe UI Variable");
+        NoteThoughtsBox.Visibility = nextType == NoteType.Source ? Visibility.Visible : Visibility.Collapsed;
+        NoteLanguageCombo.Visibility = nextType == NoteType.Code ? Visibility.Visible : Visibility.Collapsed;
+        ApplyNoteStyleToEditor(_selectedNote);
         ScheduleNoteAutosave();
+    }
+
+    private void NoteStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedNote is null || sender is not FrameworkElement anchor) return;
+        var panel = new StackPanel { Spacing = 8, Width = 260 };
+        panel.Children.Add(new TextBlock { Text = "Note colour (NOTE-5)", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+
+        var swatchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        foreach (var (name, hex) in NoteStyle.Palette)
+        {
+            var swatchBtn = new Button
+            {
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(12),
+                Background = TryParseHexColor(hex, out var sc) ? new SolidColorBrush(sc) : new SolidColorBrush(Colors.Black),
+                BorderBrush = new SolidColorBrush(Colors.White),
+                BorderThickness = new Thickness(1)
+            };
+            ToolTipService.SetToolTip(swatchBtn, name);
+            var capturedHex = hex;
+            swatchBtn.Click += (_, _) => UpdateSelectedNoteStyle(s => s with { ColorHex = capturedHex });
+            swatchRow.Children.Add(swatchBtn);
+        }
+        panel.Children.Add(swatchRow);
+
+        var customHexBox = new TextBox { Header = "Custom hex", PlaceholderText = "#1E1E24", Text = _selectedNote.Style.ColorHex };
+        var applyHexBtn = new Button { Content = "Apply colour", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+        applyHexBtn.Click += (_, _) =>
+        {
+            if (TryParseHexColor(customHexBox.Text, out _))
+            {
+                UpdateSelectedNoteStyle(s => s with { ColorHex = customHexBox.Text.Trim() });
+            }
+        };
+        panel.Children.Add(customHexBox);
+        panel.Children.Add(applyHexBtn);
+
+        var fontCombo = new ComboBox { Header = "Font", Width = 240 };
+        string[] fonts = ["Segoe UI Variable", "Cascadia Code", "Georgia", "Consolas"];
+        foreach (var f in fonts) fontCombo.Items.Add(f);
+        fontCombo.SelectedItem = fonts.Contains(_selectedNote.Style.FontFamily) ? _selectedNote.Style.FontFamily : fonts[0];
+        fontCombo.SelectionChanged += (_, _) =>
+        {
+            if (fontCombo.SelectedItem is string f) UpdateSelectedNoteStyle(s => s with { FontFamily = f });
+        };
+        panel.Children.Add(fontCombo);
+
+        var sizeSlider = new Slider { Header = "Text size", Minimum = 11, Maximum = 22, Value = _selectedNote.Style.FontSize };
+        sizeSlider.ValueChanged += (_, args) => UpdateSelectedNoteStyle(s => s with { FontSize = args.NewValue });
+        panel.Children.Add(sizeSlider);
+
+        var opacitySlider = new Slider { Header = "See-through opacity", Minimum = 0.5, Maximum = 1.0, StepFrequency = 0.05, Value = _selectedNote.Style.Opacity };
+        opacitySlider.ValueChanged += (_, args) => UpdateSelectedNoteStyle(s => s with { Opacity = args.NewValue });
+        panel.Children.Add(opacitySlider);
+
+        var flyout = new Flyout { Content = panel };
+        flyout.ShowAt(anchor);
+    }
+
+    private void UpdateSelectedNoteStyle(Func<NoteStyle, NoteStyle> transform)
+    {
+        if (_selectedNote is null) return;
+        _selectedNote = _selectedNote with { Style = transform(_selectedNote.Style) };
+        ApplyNoteStyleToEditor(_selectedNote);
+        ScheduleNoteAutosave();
+    }
+
+    private void NoteRemind_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedNote is null || sender is not FrameworkElement anchor) return;
+        var flyout = new MenuFlyout();
+        void AddOption(string label, DateTimeOffset? whenUtc)
+        {
+            var item = new MenuFlyoutItem { Text = label };
+            item.Click += async (_, _) =>
+            {
+                if (_selectedNote is null) return;
+                _selectedNote = _selectedNote with { RemindUtc = whenUtc };
+                await _services.Notes.SaveNoteAsync(_selectedNote);
+                PublishToast("Note Reminder", whenUtc.HasValue ? $"Reminder set for {whenUtc.Value.ToLocalTime():g}" : "Reminder cleared.");
+            };
+            flyout.Items.Add(item);
+        }
+
+        AddOption("In 15 minutes", DateTimeOffset.UtcNow.AddMinutes(15));
+        AddOption("In 1 hour", DateTimeOffset.UtcNow.AddHours(1));
+        var tomorrow9 = new DateTimeOffset(DateTime.Today.AddDays(1).AddHours(9), DateTimeOffset.Now.Offset).ToUniversalTime();
+        AddOption("Tomorrow at 9:00 AM", tomorrow9);
+        if (_selectedNote.RemindUtc.HasValue)
+        {
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            AddOption($"Clear reminder ({_selectedNote.RemindUtc.Value.ToLocalTime():g})", null);
+        }
+        flyout.ShowAt(anchor);
+    }
+
+    private void NoteAttach_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedNote is null || sender is not FrameworkElement anchor) return;
+        var panel = new StackPanel { Spacing = 8, Width = 260 };
+        panel.Children.Add(new TextBlock { Text = "Attach note to window (DEV-2)", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var appBox = new TextBox { Header = "Process / app name (optional)", PlaceholderText = "e.g. Code", Text = _selectedNote.AttachApp ?? string.Empty };
+        var titleBox = new TextBox { Header = "Window title contains (optional)", PlaceholderText = "e.g. shop-backend", Text = _selectedNote.AttachTitleContains ?? string.Empty };
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var saveBtn = new Button { Content = "Save attachment", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+        var clearBtn = new Button { Content = "Clear", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+        var flyout = new Flyout { Content = panel };
+
+        saveBtn.Click += async (_, _) =>
+        {
+            if (_selectedNote is null) return;
+            _selectedNote = _selectedNote with
+            {
+                AttachApp = string.IsNullOrWhiteSpace(appBox.Text) ? null : appBox.Text.Trim(),
+                AttachTitleContains = string.IsNullOrWhiteSpace(titleBox.Text) ? null : titleBox.Text.Trim()
+            };
+            await _services.Notes.SaveNoteAsync(_selectedNote);
+            flyout.Hide();
+            PublishToast("Attached Note", "Note will appear automatically when matching window is active.");
+        };
+        clearBtn.Click += async (_, _) =>
+        {
+            if (_selectedNote is null) return;
+            _selectedNote = _selectedNote with { AttachApp = null, AttachTitleContains = null };
+            await _services.Notes.SaveNoteAsync(_selectedNote);
+            flyout.Hide();
+            PublishToast("Attached Note", "Attachment cleared.");
+        };
+
+        btnRow.Children.Add(saveBtn);
+        btnRow.Children.Add(clearBtn);
+        panel.Children.Add(appBox);
+        panel.Children.Add(titleBox);
+        panel.Children.Add(btnRow);
+        flyout.ShowAt(anchor);
+    }
+
+    private static bool TryParseHexColor(string? hex, out Color color)
+    {
+        color = Color.FromArgb(255, 30, 30, 36);
+        if (string.IsNullOrWhiteSpace(hex)) return false;
+        var h = hex.Trim().TrimStart('#');
+        if (h.Length == 6 &&
+            byte.TryParse(h[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var r) &&
+            byte.TryParse(h[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var g) &&
+            byte.TryParse(h[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b))
+        {
+            color = Color.FromArgb(255, r, g, b);
+            return true;
+        }
+        return false;
     }
 
     private void ScheduleNoteAutosave()
@@ -694,7 +1026,7 @@ public sealed partial class IslandWindow
     private async Task PersistNoteAsync(NoteRecord note)
     {
         await _services.Notes.SaveNoteAsync(note);
-        DispatcherQueue.TryEnqueue(() => NoteSaveStatusText.Text = "Saved");
+        DispatcherQueue.TryEnqueue(() => UpdateNoteStatusIndicator(note, "Saved"));
     }
 
     private void UpdateSecretWarningBanner(string? text)
@@ -906,7 +1238,7 @@ public sealed partial class IslandWindow
             });
             row.Children.Add(stack);
 
-            // FILE-9: Open, Show in folder, Copy path, Ask AI, Pin, Remove (NEVER deletes disk file!)
+            // FILE-9: Open, Show in folder, Copy, Copy path, Ask AI, Pin, Remove (NEVER deletes disk file!)
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             if (!missing && item.Path is not null)
             {
@@ -914,12 +1246,28 @@ public sealed partial class IslandWindow
                 openBtn.Click += (_, _) => WindowsShellHelper.OpenFileOrFolder(captured.Path!);
                 var folderBtn = new Button { Content = "Folder", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 folderBtn.Click += (_, _) => WindowsShellHelper.RevealInExplorer(captured.Path!);
+                var copyFileBtn = new Button { Content = "Copy", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
+                copyFileBtn.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        var dp = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+                        if (File.Exists(captured.Path!))
+                            dp.SetStorageItems([await StorageFile.GetFileFromPathAsync(captured.Path!)], readOnly: true);
+                        else if (Directory.Exists(captured.Path!))
+                            dp.SetStorageItems([await StorageFolder.GetFolderFromPathAsync(captured.Path!)], readOnly: true);
+                        Clipboard.SetContent(dp);
+                        PublishToast("File Shelf", $"Copied {captured.DisplayName} to clipboard.");
+                    }
+                    catch { }
+                };
                 var pathBtn = new Button { Content = "Path", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 pathBtn.Click += (_, _) => ClipboardPrivacyReader.TrySetUnicodeText(_interop.Handle, captured.Path!);
                 var aiBtn = new Button { Content = "Ask AI", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 aiBtn.Click += (_, _) => AttachFileToCommand(captured.Path!);
                 actions.Children.Add(openBtn);
                 actions.Children.Add(folderBtn);
+                actions.Children.Add(copyFileBtn);
                 actions.Children.Add(pathBtn);
                 actions.Children.Add(aiBtn);
             }
@@ -937,6 +1285,47 @@ public sealed partial class IslandWindow
 
             card.Child = row;
             ShelfItemsPanel.Children.Add(card);
+        }
+    }
+
+    // FILE-2 & FILE-4: Drag ALL held disk files out together (Copy by default, Move only when Shift is held)
+    private async void ShelfDragAll_DragStarting(UIElement sender, DragStartingEventArgs args)
+    {
+        var deferral = args.GetDeferral();
+        try
+        {
+            var items = await _services.Shelf.ListItemsAsync();
+            var storageItems = new List<IStorageItem>();
+            foreach (var it in items)
+            {
+                if (string.IsNullOrWhiteSpace(it.Path)) continue;
+                if (File.Exists(it.Path))
+                    storageItems.Add(await StorageFile.GetFileFromPathAsync(it.Path));
+                else if (Directory.Exists(it.Path))
+                    storageItems.Add(await StorageFolder.GetFolderFromPathAsync(it.Path));
+            }
+
+            if (storageItems.Count == 0)
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            bool shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+            var mode = ShelfRules.ResolveDragTransferMode(shiftDown);
+            args.AllowedOperations = mode == DragTransferMode.Move
+                ? DataPackageOperation.Copy | DataPackageOperation.Move
+                : DataPackageOperation.Copy;
+            args.Data.RequestedOperation = mode == DragTransferMode.Move
+                ? DataPackageOperation.Move
+                : DataPackageOperation.Copy;
+            args.Data.SetStorageItems(storageItems, readOnly: mode == DragTransferMode.Copy);
+        }
+        catch { args.Cancel = true; }
+        finally
+        {
+            deferral.Complete();
         }
     }
 

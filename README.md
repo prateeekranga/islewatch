@@ -1,6 +1,6 @@
 # IslandApp — AI Island for Windows 11
 
-A fast, unobtrusive, GPU-animated dynamic island pill at the top center of Windows 11 (`C#`, `.NET 10`, `WinUI 3` / Windows App SDK `2.7.2`, `MSIX`).
+A fast, unobtrusive, GPU-animated AI island pill at the top center of Windows 11 (`C#`, `.NET 10`, `WinUI 3` / Windows App SDK `2.7.2`, `MSIX`).
 
 > **Promise:** The island keeps track of your work so you don't have to.
 
@@ -14,8 +14,8 @@ A fast, unobtrusive, GPU-animated dynamic island pill at the top center of Windo
 - **Smart Copy (`CPY-1..CPY-6`):** 100% local, privacy-first clipboard recognition (URLs + UTM stripping, stack traces, tables -> CSV, tracking numbers with check digits, dates, addresses, money, foreign languages, long text). Skips password managers and Windows private clipboard formats before reading text.
 - **Watch This (`WAT-1..WAT-8`):** Draw a box over any progress bar or window region; tracks covered/occluded windows in memory only, computes ETA after 5 readings, detects stuck tasks and lost sight, adapts polling rate.
 - **AI Actions & Tools (`AI-1..AI-10`):** Powered by official Anthropic .NET SDK (`claude-haiku-5-5` Quick / `claude-opus-5-6` Deep + verified web citations). Streaming Ask, Summarise (text + PDF/DOCX/TXT/MD), Rewrite + safe Replace, Translate, Explain, Reply for Me (with tone samples), Brain Dump to Plan, Screenshot to Something Useful (CSV / `.ics` / error / text). Key stored solely in Windows `PasswordVault`.
-- **Sticky Notes (`NOTE-1..NOTE-11`, `DEV-1..DEV-5`, `RES-1..RES-4`):** Text, Checklist, Code (auto-detected with exact-whitespace copy & secret leak warnings), and Source notes (with browser `SourceURL` & Research Collect Mode); SQLite WAL + FTS5 search (<50ms at 5,000 notes); desktop pinning with multi-monitor position memory; 30-day bin; Markdown export; templates.
-- **File Shelf (`FILE-1..FILE-11`):** Drag onto the pill (`Hold`, `Ask AI`, `Note`, `Copy Path`); drag out copies by default (move requires `Shift`); removing never deletes original files on disk.
+- **Sticky Notes (`NOTE-1..NOTE-11`, `DEV-1..DEV-5`, `RES-1..RES-4`):** Text, Checklist (with live progress count), Code (auto-detected language picker, exact-whitespace copy & secret leak warnings), and Source notes (with browser `SourceURL`, separate "My thoughts" area & Research Collect Mode); per-note 8-colour/custom-hex/font/size/opacity styling, reminders, DEV-2 attached-window auto-show/hide, SQLite WAL + FTS5 search (<1 ms at 5,000 notes); desktop pinning with multi-monitor position memory; 30-day bin; Markdown export; templates; drag-out as text or `.md` file.
+- **File Shelf (`FILE-1..FILE-11`):** Drag onto the pill (`Hold`, `Ask AI`, `Note`, `Copy Path`); drag individual items or `Drag all` out (copies by default; move requires `Shift`); copy items to clipboard; removing never deletes original files on disk.
 
 ## Architecture
 

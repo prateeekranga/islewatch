@@ -31,7 +31,7 @@
                     <TextBlock Text="General" FontSize="20" FontWeight="SemiBold" />
                     <ToggleSwitch x:Name="StartWithWindowsToggle" Header="Start with Windows" Toggled="StartWithWindowsToggle_Toggled" />
                     <TextBlock x:Name="StartupStatusText" FontSize="11" Foreground="#A3FFFFFF" />
-                    <ComboBox x:Name="MonitorModeCombo" Header="Display monitor" Width="240" SelectionChanged="MonitorModeCombo_SelectionChanged">
+                    <ComboBox x:Name="MonitorModeCombo" Header="Display monitor" Width="260" SelectionChanged="MonitorModeCombo_SelectionChanged">
                         <ComboBoxItem Content="Main monitor (default)" Tag="Primary" />
                         <ComboBoxItem Content="Monitor with mouse" Tag="FollowMouse" />
                         <ComboBoxItem Content="Fixed monitor" Tag="Fixed" />
@@ -50,7 +50,9 @@
                 <StackPanel x:Name="PageLook" Spacing="10" Visibility="Collapsed">
                     <TextBlock Text="Look &amp; Motion" FontSize="20" FontWeight="SemiBold" />
                     <ToggleSwitch x:Name="SongAlertsToggle" Header="Show 2.5s alert on song change" IsOn="True" Toggled="SongAlertsToggle_Toggled" />
-                    <TextBlock Text="Reduce motion automatically follows your Windows Accessibility animation setting." FontSize="12" Foreground="#A3FFFFFF" />
+                    <Slider x:Name="PanelOpacitySlider" Header="Panel transparency (opacity %)" Minimum="55" Maximum="100" Value="88" Width="280" HorizontalAlignment="Left" ValueChanged="LookPref_Changed" />
+                    <ToggleSwitch x:Name="DynamicAccentToggle" Header="Use dynamic accent colour from cover art" IsOn="True" Toggled="LookToggle_Changed" />
+                    <ToggleSwitch x:Name="ReduceMotionToggle" Header="Force reduced motion (otherwise follows Windows setting)" IsOn="False" Toggled="LookToggle_Changed" />
                 </StackPanel>
 
                 <!-- MESSAGES -->
@@ -62,6 +64,17 @@
                         <Button Content="Open Windows banner settings" Click="OpenNotifSettings_Click" />
                     </StackPanel>
                     <ToggleSwitch x:Name="SettingsHideTextToggle" Header="Hide message text (show app name only)" Toggled="SettingsHideTextToggle_Toggled" />
+                    <TextBlock Text="Per-app message rules (MSG-5)" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,0" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBox x:Name="MsgRuleAppBox" Width="210" PlaceholderText="App ID or name (e.g. Teams)" />
+                        <ComboBox x:Name="MsgRuleModeCombo" Width="130" SelectedIndex="0">
+                            <ComboBoxItem Content="Show" Tag="show" />
+                            <ComboBoxItem Content="Quiet (dot)" Tag="quiet" />
+                            <ComboBoxItem Content="Never" Tag="never" />
+                        </ComboBox>
+                        <Button Content="Save rule" Click="AddMessageAppRule_Click" />
+                    </StackPanel>
+                    <StackPanel x:Name="MessageAppRulesPanel" Spacing="4" />
                 </StackPanel>
 
                 <!-- SMART COPY -->
@@ -70,12 +83,20 @@
                     <ToggleSwitch x:Name="SmartCopyMasterToggle" Header="Enable Smart Copy suggestions" IsOn="True" Toggled="SmartCopyMasterToggle_Toggled" />
                     <TextBlock Text="Content marked private by password managers is always ignored." FontSize="12" Foreground="#A3FFFFFF" />
                     <StackPanel x:Name="SmartCopyTypesPanel" Spacing="6" />
+                    <TextBlock Text="Ignored apps (clipboard skipped)" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,0" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBox x:Name="IgnoreAppBox" Width="220" PlaceholderText="Process name (e.g. keepassxc)" />
+                        <Button Content="Ignore app" Click="AddIgnoredClipboardApp_Click" />
+                    </StackPanel>
+                    <StackPanel x:Name="IgnoredAppsPanel" Spacing="4" />
                 </StackPanel>
 
                 <!-- WATCH -->
                 <StackPanel x:Name="PageWatch" Spacing="10" Visibility="Collapsed">
                     <TextBlock Text="Watch This" FontSize="20" FontWeight="SemiBold" />
                     <NumberBox x:Name="WatchStuckMinutesBox" Header="Alert if stuck after (minutes)" Value="3" Minimum="1" Maximum="60" Width="220" HorizontalAlignment="Left" ValueChanged="WatchStuckMinutesBox_ValueChanged" />
+                    <ToggleSwitch x:Name="WatchPlaySoundToggle" Header="Play sound when watch finishes (WAT-8)" IsOn="True" Toggled="WatchFinishPref_Toggled" />
+                    <ToggleSwitch x:Name="WatchBringFrontToggle" Header="Bring watched window to front on finish (WAT-8)" IsOn="False" Toggled="WatchFinishPref_Toggled" />
                     <TextBlock Text="Watch captures stay strictly in memory, are never saved to disk, and never leave your PC." FontSize="12" Foreground="#A3FFFFFF" TextWrapping="Wrap" />
                 </StackPanel>
 
@@ -109,8 +130,12 @@
                     <TextBlock x:Name="ApiKeyStatusText" FontSize="12" />
                     <TextBlock x:Name="MonthlyCostText" FontSize="12" Foreground="#FF4C9BFF" />
                     <TextBox x:Name="TranslateLangBox" Header="Default translation language" PlaceholderText="English" Width="240" HorizontalAlignment="Left" />
-                    <TextBox x:Name="ToneSample1Box" Header="Reply tone sample 1 (optional)" PlaceholderText="Paste a real message you wrote…" AcceptsReturn="True" Height="60" Width="420" HorizontalAlignment="Left" />
-                    <TextBox x:Name="ToneSample2Box" Header="Reply tone sample 2 (optional)" PlaceholderText="Paste another writing sample…" AcceptsReturn="True" Height="60" Width="420" HorizontalAlignment="Left" />
+                    <TextBlock Text="Reply for Me tone samples (up to 5 real messages you wrote)" FontSize="13" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <TextBox x:Name="ToneSample1Box" PlaceholderText="Writing sample 1…" AcceptsReturn="True" Height="52" Width="460" HorizontalAlignment="Left" />
+                    <TextBox x:Name="ToneSample2Box" PlaceholderText="Writing sample 2…" AcceptsReturn="True" Height="52" Width="460" HorizontalAlignment="Left" />
+                    <TextBox x:Name="ToneSample3Box" PlaceholderText="Writing sample 3…" AcceptsReturn="True" Height="52" Width="460" HorizontalAlignment="Left" />
+                    <TextBox x:Name="ToneSample4Box" PlaceholderText="Writing sample 4…" AcceptsReturn="True" Height="52" Width="460" HorizontalAlignment="Left" />
+                    <TextBox x:Name="ToneSample5Box" PlaceholderText="Writing sample 5…" AcceptsReturn="True" Height="52" Width="460" HorizontalAlignment="Left" />
                     <Button Content="Save AI preferences" Click="SaveAiPrefs_Click" />
                 </StackPanel>
 

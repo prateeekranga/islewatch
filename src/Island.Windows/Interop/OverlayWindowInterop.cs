@@ -116,6 +116,37 @@ public sealed class OverlayWindowInterop
         PInvoke.SetForegroundWindow(hwnd);
     }
 
+    /// <summary>
+    /// Plays the native Windows notification chime for Watch This / Timer completion (WAT-8).
+    /// </summary>
+    public static void PlayNotificationChime()
+    {
+        try { PInvoke.MessageBeep(MESSAGEBOX_STYLE.MB_ICONASTERISK); } catch { }
+    }
+
+    /// <summary>
+    /// Sets OS-level window opacity (0.4..1.0) for pinned sticky notes (NOTE-5).
+    /// </summary>
+    public static void SetWindowOpacity(nint hwndVal, double opacity)
+    {
+        var hwnd = HandleUtil.ToHwnd(hwndVal);
+        double clamped = Math.Clamp(opacity, 0.4, 1.0);
+        byte alpha = (byte)Math.Round(clamped * 255.0);
+        var exStyle = GetWindowLongPtrCompat(hwnd, GwlExStyle);
+        if (alpha < 255)
+        {
+            if ((exStyle & WsExLayered) == 0)
+            {
+                SetWindowLongPtrCompat(hwnd, GwlExStyle, exStyle | WsExLayered);
+            }
+            PInvoke.SetLayeredWindowAttributes(hwnd, new COLORREF(0), alpha, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+        }
+        else if ((exStyle & WsExLayered) != 0)
+        {
+            PInvoke.SetLayeredWindowAttributes(hwnd, new COLORREF(0), 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+        }
+    }
+
     public void ShowNoActivate()
     {
         PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
