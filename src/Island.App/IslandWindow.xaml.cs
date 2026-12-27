@@ -78,7 +78,6 @@ public sealed partial class IslandWindow : Window
     private string _activePanelTab = "Now";
 
     private System.Drawing.Icon? _trayIconHandle;
-    private global::Windows.Foundation.TypedEventHandler<AccessibilitySettings, object>? _highContrastHandler;
     private EventHandler<object>? _energySaverHandler;
 
     // Context for Command / AI
@@ -247,8 +246,10 @@ public sealed partial class IslandWindow : Window
         _notesSearchCts?.Cancel();
         _noteAutosaveCts?.Cancel();
 
-        if (_highContrastHandler is not null) _a11ySettings.HighContrastChanged -= _highContrastHandler;
-        if (_energySaverHandler is not null) PowerManager.EnergySaverStatusChanged -= _energySaverHandler;
+        if (_energySaverHandler is not null)
+        {
+            try { PowerManager.EnergySaverStatusChanged -= _energySaverHandler; } catch { }
+        }
 
         foreach (var w in _pinnedNoteWindows.Values.ToList())
         {
@@ -299,10 +300,11 @@ public sealed partial class IslandWindow : Window
         _services.SmartCopy.CollectModeChanged += (active, count) => DispatcherQueue.TryEnqueue(() => UpdateCollectModeUi(active, count));
         _services.Notes.NotesChanged += () => DispatcherQueue.TryEnqueue(() => _ = RefreshNotesListAsync());
         _services.Shelf.ShelfChanged += () => DispatcherQueue.TryEnqueue(() => _ = RefreshShelfListAsync());
-        _highContrastHandler = (_, _) => DispatcherQueue.TryEnqueue(ApplyHighContrastIfNeeded);
-        _a11ySettings.HighContrastChanged += _highContrastHandler;
+        // WinUI 3 Desktop has no CoreWindow, so AccessibilitySettings.HighContrastChanged throws 0x80070490.
+        // Use ActualThemeChanged + WM_THEMECHANGED/WM_SETTINGCHANGE instead!
+        RootCanvas.ActualThemeChanged += (_, _) => ApplyHighContrastIfNeeded();
         _energySaverHandler = (_, _) => DispatcherQueue.TryEnqueue(UpdateSoundWaveRunningState);
-        PowerManager.EnergySaverStatusChanged += _energySaverHandler;
+        try { PowerManager.EnergySaverStatusChanged += _energySaverHandler; } catch { }
     }
 
     private async Task LoadPreferencesAndRegisterHotkeysAsync()
@@ -416,6 +418,11 @@ public sealed partial class IslandWindow : Window
             case OverlayWindowInterop.WmDisplayChange:
             case OverlayWindowInterop.WmDpiChanged:
                 DispatcherQueue.TryEnqueue(PositionOnTargetMonitor);
+                break;
+
+            case 0x031A: // WM_THEMECHANGED
+            case 0x001A: // WM_SETTINGCHANGE
+                DispatcherQueue.TryEnqueue(ApplyHighContrastIfNeeded);
                 break;
         }
     }
@@ -896,9 +903,15 @@ public sealed partial class IslandWindow : Window
         _services.StateMachine.SetFullScreenHidden(fullScreen);
     }
 
+    private bool IsHighContrastEnabled()
+    {
+        try { return _a11ySettings.HighContrast; }
+        catch { return false; }
+    }
+
     private void ApplyHighContrastIfNeeded()
     {
-        if (_a11ySettings.HighContrast)
+        if (IsHighContrastEnabled())
         {
             PillSurfaceBackdrop.Background = (Brush)Application.Current.Resources["SystemControlBackgroundChromeBlackHighBrush"];
             _animator.SetRimColor(Colors.White, 1.5f);

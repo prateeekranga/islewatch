@@ -116,8 +116,16 @@ public sealed class NotificationListenerBridge : IDisposable
     private void HookListener()
     {
         if (_listener is null) return;
-        _listener.NotificationChanged -= OnNotificationChanged;
-        _listener.NotificationChanged += OnNotificationChanged;
+        try
+        {
+            _listener.NotificationChanged -= OnNotificationChanged;
+            _listener.NotificationChanged += OnNotificationChanged;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // PRD §9.1 [S7]: Unpackaged builds throw 0x80070490 (Element not found) on NotificationChanged.
+            // Gracefully degrade when running unpackaged; works natively in MSIX packaged builds.
+        }
     }
 
     private void OnNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)

@@ -19,35 +19,43 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // SHL-9: Single-instance enforcement. Second launch opens Command in the first copy.
-        _singleInstance = new SingleInstanceManager();
-        if (!_singleInstance.IsPrimaryInstance)
+        try
         {
-            SingleInstanceManager.NotifyPrimaryInstance();
-            Exit();
-            return;
+            // SHL-9: Single-instance enforcement. Second launch opens Command in the first copy.
+            _singleInstance = new SingleInstanceManager();
+            if (!_singleInstance.IsPrimaryInstance)
+            {
+                SingleInstanceManager.NotifyPrimaryInstance();
+                Exit();
+                return;
+            }
+
+            _services = new AppServices();
+            await _services.InitializeAsync();
+
+            _islandWindow = new IslandWindow(_services);
+
+            _singleInstance.SecondInstanceActivated += () =>
+            {
+                _islandWindow.DispatcherQueue.TryEnqueue(() => _islandWindow.OpenCommandPalette());
+            };
+            _singleInstance.StartListening();
+
+            // Launch without stealing focus (SHL-4)
+            _islandWindow.ShowOverlayWithoutActivating();
+
+            // PRD §6.10: Show skippable 6-screen First Run tour on first launch
+            var completedFirstRun = await _services.Settings.GetBoolAsync("app.first_run_done", false);
+            if (!completedFirstRun)
+            {
+                var firstRun = new FirstRunWindow(_services, _islandWindow);
+                firstRun.Activate();
+            }
         }
-
-        _services = new AppServices();
-        await _services.InitializeAsync();
-
-        _islandWindow = new IslandWindow(_services);
-
-        _singleInstance.SecondInstanceActivated += () =>
+        catch (Exception ex)
         {
-            _islandWindow.DispatcherQueue.TryEnqueue(() => _islandWindow.OpenCommandPalette());
-        };
-        _singleInstance.StartListening();
-
-        // Launch without stealing focus (SHL-4)
-        _islandWindow.ShowOverlayWithoutActivating();
-
-        // PRD §6.10: Show skippable 6-screen First Run tour on first launch
-        var completedFirstRun = await _services.Settings.GetBoolAsync("app.first_run_done", false);
-        if (!completedFirstRun)
-        {
-            var firstRun = new FirstRunWindow(_services, _islandWindow);
-            firstRun.Activate();
+            _services?.Logger.Error("App", "launch_failed", ex);
+            throw;
         }
     }
 
