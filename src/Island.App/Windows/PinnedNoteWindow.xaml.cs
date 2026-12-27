@@ -25,6 +25,7 @@ public sealed partial class PinnedNoteWindow : Window
     private CancellationTokenSource? _pinSaveCts;
     private bool _loading = true;
     private bool _dirty;
+    private bool _suppressSaveOnClose;
     private double _expandedHeight;
 
     public PinnedNoteWindow(AppServices services, NoteRecord note, NotePinRecord pin)
@@ -62,6 +63,7 @@ public sealed partial class PinnedNoteWindow : Window
         {
             _autosaveCts?.Cancel();
             _pinSaveCts?.Cancel();
+            if (_suppressSaveOnClose) return;
             // High #9: flush pending edits & final pin geometry before closing so last 450ms is never lost!
             if (_dirty)
             {
@@ -71,6 +73,12 @@ public sealed partial class PinnedNoteWindow : Window
             _ = _services.Notes.SavePinAsync(_pin);
         };
         _loading = false;
+    }
+
+    public void CloseWithoutSaving()
+    {
+        _suppressSaveOnClose = true;
+        Close();
     }
 
     public void SetVisibilityForScreenShare(bool visible)
@@ -182,6 +190,7 @@ public sealed partial class PinnedNoteWindow : Window
 
     private async void Unpin_Click(object sender, RoutedEventArgs e)
     {
+        _suppressSaveOnClose = true;
         await _services.Notes.RemovePinAsync(_note.Id);
         Close();
     }

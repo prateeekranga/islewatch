@@ -250,7 +250,11 @@ public sealed partial class IslandWindow : Window
         if (_highContrastHandler is not null) _a11ySettings.HighContrastChanged -= _highContrastHandler;
         if (_energySaverHandler is not null) PowerManager.EnergySaverStatusChanged -= _energySaverHandler;
 
-        ResetTransientUiAfterErase();
+        foreach (var w in _pinnedNoteWindows.Values.ToList())
+        {
+            try { w.Close(); } catch { }
+        }
+        _pinnedNoteWindows.Clear();
 
         _hotkeys.Dispose();
         _clipboardReader.Dispose();
@@ -276,7 +280,7 @@ public sealed partial class IslandWindow : Window
     {
         foreach (var w in _pinnedNoteWindows.Values.ToList())
         {
-            try { w.Close(); } catch { }
+            try { w.CloseWithoutSaving(); } catch { }
         }
         _pinnedNoteWindows.Clear();
         _selectedNote = null;
