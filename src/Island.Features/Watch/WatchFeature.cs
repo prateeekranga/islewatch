@@ -163,6 +163,7 @@ public sealed class WatchFeature : IIslandFeature
         private readonly WatchSessionEvaluator _evaluator;
         private readonly Action<WatchRunner, WatchReading> _onReading;
         private readonly CancellationTokenSource _cts = new();
+        private int _disposed;
 
         public WatchConfig Config { get; }
         public RegionAttachment Attachment { get; }
@@ -245,12 +246,19 @@ public sealed class WatchFeature : IIslandFeature
         public void Start()
         {
             var ct = _cts.Token;
-            _ = Task.Run(() => LoopAsync(ct), ct);
+            _ = Task.Run(async () =>
+            {
+                try { await LoopAsync(ct).ConfigureAwait(false); }
+                finally { _cts.Dispose(); }
+            });
         }
 
         public void Dispose()
         {
-            _cts.Cancel();
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                try { _cts.Cancel(); } catch (ObjectDisposedException) { }
+            }
         }
     }
 }

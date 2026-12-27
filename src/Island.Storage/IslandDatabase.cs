@@ -16,6 +16,7 @@ public sealed class IslandDatabase : IDisposable
     public string BackupsDirectory { get; }
     public string SavedCopiesDirectory { get; }
     public string AttachmentsDirectory { get; }
+    public string TempExportsDirectory { get; }
 
     public IslandDatabase(string dataDirectory)
     {
@@ -24,9 +25,11 @@ public sealed class IslandDatabase : IDisposable
         BackupsDirectory = Path.Combine(DataDirectory, "backups");
         SavedCopiesDirectory = Path.Combine(DataDirectory, "saved-copies");
         AttachmentsDirectory = Path.Combine(DataDirectory, "attachments");
+        TempExportsDirectory = Path.Combine(DataDirectory, "temp-exports");
         Directory.CreateDirectory(BackupsDirectory);
         Directory.CreateDirectory(SavedCopiesDirectory);
         Directory.CreateDirectory(AttachmentsDirectory);
+        Directory.CreateDirectory(TempExportsDirectory);
 
         DatabasePath = Path.Combine(DataDirectory, "island.db");
         _connectionString = new SqliteConnectionStringBuilder
@@ -151,6 +154,19 @@ public sealed class IslandDatabase : IDisposable
         foreach (var old in backups)
         {
             try { File.Delete(old); } catch { /* ignore locked old backup */ }
+        }
+    }
+
+    public void CleanTempExports()
+    {
+        if (!Directory.Exists(TempExportsDirectory)) return;
+        foreach (var file in Directory.EnumerateFiles(TempExportsDirectory))
+        {
+            try { File.Delete(file); } catch { /* ignore in-use export */ }
+        }
+        foreach (var sub in Directory.EnumerateDirectories(TempExportsDirectory))
+        {
+            try { Directory.Delete(sub, recursive: true); } catch { /* ignore in-use export */ }
         }
     }
 

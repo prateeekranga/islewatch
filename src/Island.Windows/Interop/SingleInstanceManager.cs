@@ -14,6 +14,8 @@ public sealed class SingleInstanceManager : IDisposable
 
     private readonly Mutex _mutex;
     private readonly CancellationTokenSource _cts = new();
+    private int _disposed;
+    private bool _listeningStarted;
 
     public bool IsPrimaryInstance { get; }
     public event Action? SecondInstanceActivated;
@@ -44,45 +46,55 @@ public sealed class SingleInstanceManager : IDisposable
     public void StartListening()
     {
         if (!IsPrimaryInstance) return;
+        _listeningStarted = true;
         var ct = _cts.Token;
 
         _ = Task.Run(async () =>
         {
-            while (!ct.IsCancellationRequested)
+            try
             {
-                try
+                while (!ct.IsCancellationRequested)
                 {
-                    await using var server = new NamedPipeServerStream(
-                        PipeName,
-                        PipeDirection.In,
-                        maxNumberOfServerInstances: 1,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-
-                    await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                    using var reader = new StreamReader(server, Encoding.UTF8);
-                    var msg = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-                    if (string.Equals(msg, "OPEN_COMMAND", StringComparison.Ordinal))
+                    try
                     {
-                        SecondInstanceActivated?.Invoke();
+                        await using var server = new NamedPipeServerStream(
+                            PipeName,
+                            PipeDirection.In,
+                            maxNumberOfServerInstances: 1,
+                            PipeTransmissionMode.Byte,
+                            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
+                        await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                        using var reader = new StreamReader(server, Encoding.UTF8);
+                        var msg = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                        if (string.Equals(msg, "OPEN_COMMAND", StringComparison.Ordinal))
+                        {
+                            SecondInstanceActivated?.Invoke();
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        try { await Task.Delay(250, ct).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { break; }
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch
-                {
-                    try { await Task.Delay(250, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { break; }
-                }
             }
-        }, ct);
+            finally
+            {
+                _cts.Dispose();
+            }
+        });
     }
 
     public void Dispose()
     {
-        _cts.Cancel();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { _cts.Cancel(); } catch (ObjectDisposedException) { }
+        if (!_listeningStarted) _cts.Dispose();
         if (IsPrimaryInstance)
         {
             try { _mutex.ReleaseMutex(); } catch { /* ignore */ }

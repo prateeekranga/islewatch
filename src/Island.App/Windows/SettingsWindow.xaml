@@ -36,6 +36,7 @@
                         <ComboBoxItem Content="Monitor with mouse" Tag="FollowMouse" />
                         <ComboBoxItem Content="Fixed monitor" Tag="Fixed" />
                     </ComboBox>
+                    <ComboBox x:Name="FixedMonitorCombo" Header="Choose fixed monitor" Width="260" Visibility="Collapsed" SelectionChanged="FixedMonitorCombo_SelectionChanged" />
                     <ToggleSwitch x:Name="HideFullScreenToggle" Header="Hide automatically in full-screen apps and presentations" IsOn="True" Toggled="HideFullScreenToggle_Toggled" />
                 </StackPanel>
 

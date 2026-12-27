@@ -88,6 +88,7 @@ public sealed class AppServices : IEventSink, IAsyncDisposable
         SmartCopy = new SmartCopyFeature(NoteRepository, Settings);
         Watch = new WatchFeature();
         Notes = new NotesService(NoteRepository);
+        SmartCopy.CollectedNoteSaved += _ => Notes.NotifyExternalChange();
         Shelf = new ShelfService(ShelfRepository, Database);
         InstalledApps = new InstalledAppsSearchSource();
 
@@ -110,6 +111,7 @@ public sealed class AppServices : IEventSink, IAsyncDisposable
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await Database.InitializeAsync(ct).ConfigureAwait(false);
+        Database.CleanTempExports();
         await Database.EnsureDailyBackupAsync(ct: ct).ConfigureAwait(false);
         await Notes.InitializeAsync(ct).ConfigureAwait(false);
 

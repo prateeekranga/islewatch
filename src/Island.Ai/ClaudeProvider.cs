@@ -287,6 +287,11 @@ public sealed class ClaudeProvider : IAiProvider
         var key = _apiKeyResolver()?.Trim();
         if (string.IsNullOrWhiteSpace(key))
         {
+            lock (_clientGate)
+            {
+                _cachedKey = null;
+                _cachedClient = null;
+            }
             throw new AiKeyMissingException();
         }
         lock (_clientGate)

@@ -89,9 +89,15 @@ public sealed partial class IslandWindow : Window
     private string? _attachedFilePath;
     private string? _attachedCustomLabel;
     private string? _attachedCustomText;
+    private byte[]? _attachedImageBytes;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _aiCts;
+    private CancellationTokenSource? _toolAiCts;
     private CancellationTokenSource? _notesSearchCts;
+    private CancellationTokenSource? _seekDebounceCts;
+    private bool _isInternalDragActive;
+    private bool _suppressSeekChanged;
+    private bool _isUserSeeking;
     private IReadOnlyList<SearchHit> _currentSearchHits = [];
     private string _lastAiQuery = string.Empty;
     private string _lastAiAction = "ask";
@@ -209,7 +215,14 @@ public sealed partial class IslandWindow : Window
                 RootCanvas.Loaded -= OnLoaded;
                 if (RootCanvas.XamlRoot is not null)
                 {
-                    RootCanvas.XamlRoot.Changed += (_, _) => PositionOnTargetMonitor();
+                    RootCanvas.XamlRoot.Changed += (_, _) =>
+                    {
+                        var nextScale = RootCanvas.XamlRoot?.RasterizationScale ?? _currentDpiScale;
+                        if (Math.Abs(nextScale - _currentDpiScale) > 0.001)
+                        {
+                            PositionOnTargetMonitor();
+                        }
+                    };
                 }
                 RevealReadyOverlay();
             }
@@ -249,8 +262,10 @@ public sealed partial class IslandWindow : Window
 
         _searchCts?.Cancel();
         _aiCts?.Cancel();
+        _toolAiCts?.Cancel();
         _notesSearchCts?.Cancel();
         _noteAutosaveCts?.Cancel();
+        _seekDebounceCts?.Cancel();
 
         if (_energySaverHandler is not null)
         {
@@ -296,6 +311,21 @@ public sealed partial class IslandWindow : Window
     }
 
     public ClipboardPrivacyReader ClipboardReader => _clipboardReader;
+
+    public void UpdateHotkeyResult(HotkeyRegistrationResult reg)
+    {
+        var updated = LastHotkeyResults.ToList();
+        int idx = updated.FindIndex(r => string.Equals(r.Binding.ActionName, reg.Binding.ActionName, StringComparison.Ordinal));
+        if (idx >= 0) updated[idx] = reg;
+        else updated.Add(reg);
+        LastHotkeyResults = updated;
+
+        if (reg.Succeeded && string.Equals(reg.Binding.ActionName, "OpenCommand", StringComparison.Ordinal))
+        {
+            TrayIcon.ToolTipText = $"IslandApp — {reg.Binding.DisplayText}";
+            TrayOpenCommandItem.Text = $"Open Command ({reg.Binding.DisplayText})";
+        }
+    }
 
     public void ResetTransientUiAfterErase()
     {
@@ -524,24 +554,26 @@ public sealed partial class IslandWindow : Window
 
         bool stateChanged = transition.From != transition.To;
 
-        // Fix #1: Compare against actual _lastRenderedMetrics (fixes Command dynamic resize clip!)
-        bool expanding = transition.TargetMetrics.Width > _lastRenderedMetrics.Width ||
-                         transition.TargetMetrics.Height > _lastRenderedMetrics.Height;
+        // Fix #1 + Nit #17: Compare against _lastRenderedMetrics and expand SetWindowRgn to union bounds
+        // when one axis grows while the other shrinks (e.g. Panel 720x420 -> Command 680x460).
+        var prevMetrics = _lastRenderedMetrics;
+        bool expanding = transition.TargetMetrics.Width > prevMetrics.Width ||
+                         transition.TargetMetrics.Height > prevMetrics.Height;
         _lastRenderedMetrics = transition.TargetMetrics;
 
         if (expanding)
         {
             _interop.UpdatePillHitRegion(
                 IslandSpringAnimator.CanvasWidthDip,
-                transition.TargetMetrics.Width,
-                transition.TargetMetrics.Height,
+                Math.Max(prevMetrics.Width, transition.TargetMetrics.Width),
+                Math.Max(prevMetrics.Height, transition.TargetMetrics.Height),
                 transition.TargetMetrics.CornerRadius,
                 _currentDpiScale,
                 extraOvershootPx: 16);
         }
 
         // Fix #1: Gate focus acquisition, SelectAll(), backdrop swap, and CrossFade strictly on actual state change!
-        // Prevents CommandInputBox.SelectAll() from wiping user typing on every keystroke resize!
+        // Blocker #2: Do NOT restore focus to external window when transitioning Command -> Panel (e.g. opening a Note).
         if (stateChanged)
         {
             if (transition.To == IslandState.Command)
@@ -549,7 +581,7 @@ public sealed partial class IslandWindow : Window
                 _interop.ActivateAndCapturePreviousFocus();
                 Activate();
             }
-            else if (transition.From == IslandState.Command)
+            else if (transition.From == IslandState.Command && transition.To != IslandState.Panel)
             {
                 _interop.RestorePreviousFocus(restoreForeground: true);
             }
@@ -794,10 +826,6 @@ public sealed partial class IslandWindow : Window
                 AlertIcon.Glyph = watch.State == WatchState.Finished ? "\uE73E" : "\uE7BA";
                 AlertTitleText.Text = watch.Headline;
                 AlertBodyText.Text = watch.State == WatchState.Finished ? "Watch finished" : "Needs attention";
-                if (watch.PlaySound)
-                {
-                    OverlayWindowInterop.PlayNotificationChime();
-                }
                 var openWinBtn = new Button { Content = "Open", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
                 openWinBtn.Click += (_, _) =>
                 {
@@ -811,7 +839,6 @@ public sealed partial class IslandWindow : Window
                 AlertIcon.Glyph = "\uE916";
                 AlertTitleText.Text = timer.Label;
                 AlertBodyText.Text = "Timer finished";
-                OverlayWindowInterop.PlayNotificationChime();
                 break;
 
             case ReminderDuePayload rem:
@@ -851,6 +878,10 @@ public sealed partial class IslandWindow : Window
 
         if (_services.StateMachine.OnEventArrived(ev, ev.Priority == EventPriority.WatchOrTimerFinished))
         {
+            if (ev.Payload is WatchAlertPayload { PlaySound: true } or TimerFinishedPayload)
+            {
+                OverlayWindowInterop.PlayNotificationChime();
+            }
             _alertTimer.Interval = ev.ShowFor > TimeSpan.Zero ? ev.ShowFor : IslandStateMachine.DefaultAlertDuration;
             _alertTimer.Stop();
             if (!_services.StateMachine.IsPointerOver)
@@ -935,6 +966,7 @@ public sealed partial class IslandWindow : Window
 
     private void ExtrapolatePeekSeekBar()
     {
+        if (_isUserSeeking) return;
         var snap = _services.Media.Current;
         if (snap is null || !snap.IsPlaying || snap.IsLiveStream || snap.Duration <= TimeSpan.Zero)
         {
@@ -943,8 +975,10 @@ public sealed partial class IslandWindow : Window
         }
 
         var extrapolated = snap.Position + (DateTimeOffset.UtcNow - snap.PositionUpdatedUtc);
+        _suppressSeekChanged = true;
         PeekSeekBar.Maximum = snap.Duration.TotalSeconds;
         PeekSeekBar.Value = Math.Clamp(extrapolated.TotalSeconds, 0, snap.Duration.TotalSeconds);
+        _suppressSeekChanged = false;
     }
 
     private void CheckFullScreenAndMonitors()
@@ -1036,7 +1070,7 @@ public sealed partial class IslandWindow : Window
                             hPx,
                             true,
                             false);
-                        OpenPinnedNoteWindow(note, pin);
+                        OpenPinnedNoteWindow(note, pin, persistPin: false);
                         offset++;
                     }
                     _attachedAutoShownNoteIds.Add(note.Id);

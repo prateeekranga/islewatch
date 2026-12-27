@@ -250,17 +250,20 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Seek bar (hidden for live streams per MED-2) -->
-                <ProgressBar
+                <!-- Interactive seek slider (hidden for live streams per MED-2) -->
+                <Slider
                     x:Name="PeekSeekBar"
                     Grid.Row="1"
                     Minimum="0"
                     Maximum="100"
                     Value="0"
-                    Foreground="{StaticResource AccentDefaultBrush}"
+                    IsThumbToolTipEnabled="False"
                     VerticalAlignment="Center"
-                    Margin="0,8"
-                    Visibility="Collapsed" />
+                    Margin="0,2"
+                    Visibility="Collapsed"
+                    PointerCaptureLost="PeekSeekBar_PointerCaptureLost"
+                    ValueChanged="PeekSeekBar_ValueChanged"
+                    AutomationProperties.Name="Playback seek position" />
 
                 <!-- Live timers / watches / quick buttons -->
                 <Grid Grid.Row="2" Margin="0,4,0,0">
@@ -734,6 +737,7 @@
                                     Padding="10,4"
                                     CanDrag="True"
                                     DragStarting="ShelfDragAll_DragStarting"
+                                    DropCompleted="InternalDrag_DropCompleted"
                                     ToolTipService.ToolTip="Drag all held files out into any app (FILE-2)">
                                     <TextBlock Text="⠿ Drag all" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                 </Border>

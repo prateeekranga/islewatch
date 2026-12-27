@@ -18,6 +18,7 @@ namespace Island.App.Windows;
 public sealed partial class PinnedNoteWindow : Window
 {
     private readonly AppServices _services;
+    private readonly bool _persistPin;
     private NoteRecord _note;
     private NotePinRecord _pin;
     private readonly nint _hwnd;
@@ -28,9 +29,10 @@ public sealed partial class PinnedNoteWindow : Window
     private bool _suppressSaveOnClose;
     private double _expandedHeight;
 
-    public PinnedNoteWindow(AppServices services, NoteRecord note, NotePinRecord pin)
+    public PinnedNoteWindow(AppServices services, NoteRecord note, NotePinRecord pin, bool persistPin = true)
     {
         _services = services;
+        _persistPin = persistPin;
         _note = note;
         _pin = pin;
         _expandedHeight = Math.Max(140, pin.Height);
@@ -61,16 +63,32 @@ public sealed partial class PinnedNoteWindow : Window
         AppWindow.Changed += AppWindow_Changed;
         Closed += (_, _) =>
         {
-            _autosaveCts?.Cancel();
-            _pinSaveCts?.Cancel();
+            AppWindow.Changed -= AppWindow_Changed;
+            var autoCts = _autosaveCts;
+            _autosaveCts = null;
+            if (autoCts is not null)
+            {
+                try { autoCts.Cancel(); } catch (ObjectDisposedException) { }
+                autoCts.Dispose();
+            }
+            var pinCts = _pinSaveCts;
+            _pinSaveCts = null;
+            if (pinCts is not null)
+            {
+                try { pinCts.Cancel(); } catch (ObjectDisposedException) { }
+                pinCts.Dispose();
+            }
             if (_suppressSaveOnClose) return;
-            // High #9: flush pending edits & final pin geometry before closing so last 450ms is never lost!
+            // High #8: _note is already updated on every TextChanged so Closed NEVER reads torn-down XAML controls!
             if (_dirty)
             {
-                _note = _note with { Title = PinTitleBox.Text ?? "", Body = PinBodyBox.Text ?? "" };
+                _dirty = false;
                 _ = _services.Notes.SaveNoteAsync(_note);
             }
-            _ = _services.Notes.SavePinAsync(_pin);
+            if (_persistPin)
+            {
+                _ = _services.Notes.SavePinAsync(_pin);
+            }
         };
         _loading = false;
     }
@@ -123,8 +141,16 @@ public sealed partial class PinnedNoteWindow : Window
         if (!_pin.Collapsed) _expandedHeight = sz.Height;
         _pin = _pin with { X = pos.X, Y = pos.Y, Width = sz.Width, Height = _expandedHeight };
 
+        if (!_persistPin) return;
+
         // High #9: debounce pin position saves (300ms) instead of writing SQLite at 120 Hz during drags
-        _pinSaveCts?.Cancel();
+        var prevPinCts = _pinSaveCts;
+        _pinSaveCts = null;
+        if (prevPinCts is not null)
+        {
+            try { prevPinCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevPinCts.Dispose();
+        }
         var cts = new CancellationTokenSource();
         _pinSaveCts = cts;
         var token = cts.Token;
@@ -137,35 +163,41 @@ public sealed partial class PinnedNoteWindow : Window
                 await _services.Notes.SavePinAsync(pinSnapshot, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
-        }, token);
+        });
     }
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
+        _note = _note with { Title = PinTitleBox.Text ?? "", Body = PinBodyBox.Text ?? "" };
         _dirty = true;
-        UpdateSecretBanner(PinBodyBox.Text);
+        UpdateSecretBanner(_note.Body);
 
-        _autosaveCts?.Cancel();
+        var prevAutoCts = _autosaveCts;
+        _autosaveCts = null;
+        if (prevAutoCts is not null)
+        {
+            try { prevAutoCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevAutoCts.Dispose();
+        }
         var cts = new CancellationTokenSource();
         _autosaveCts = cts;
         var ct = cts.Token;
+        var noteSnapshot = _note;
 
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(450, ct).ConfigureAwait(false);
-                DispatcherQueue.TryEnqueue(async () =>
+                await _services.Notes.SaveNoteAsync(noteSnapshot, ct).ConfigureAwait(false);
+                DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (ct.IsCancellationRequested) return;
-                    _note = _note with { Title = PinTitleBox.Text ?? "", Body = PinBodyBox.Text ?? "" };
-                    _dirty = false;
-                    await _services.Notes.SaveNoteAsync(_note);
+                    if (ReferenceEquals(_autosaveCts, cts)) _dirty = false;
                 });
             }
             catch (OperationCanceledException) { }
-        }, ct);
+        });
     }
 
     private void UpdateSecretBanner(string? text)
@@ -180,7 +212,7 @@ public sealed partial class PinnedNoteWindow : Window
         _pin = _pin with { OnTop = !_pin.OnTop };
         if (AppWindow.Presenter is OverlappedPresenter p) p.IsAlwaysOnTop = _pin.OnTop;
         PinOnTopBtn.Content = _pin.OnTop ? "Pinned" : "Top";
-        await _services.Notes.SavePinAsync(_pin);
+        if (_persistPin) await _services.Notes.SavePinAsync(_pin);
     }
 
     private async void ToggleCollapse_Click(object sender, RoutedEventArgs e)
@@ -189,7 +221,7 @@ public sealed partial class PinnedNoteWindow : Window
         PinBodyBox.Visibility = _pin.Collapsed ? Visibility.Collapsed : Visibility.Visible;
         var sz = AppWindow.Size;
         AppWindow.Resize(new SizeInt32(sz.Width, _pin.Collapsed ? 48 : (int)Math.Round(_expandedHeight)));
-        await _services.Notes.SavePinAsync(_pin);
+        if (_persistPin) await _services.Notes.SavePinAsync(_pin);
     }
 
     private void CopyBody_Click(object sender, RoutedEventArgs e)

@@ -91,6 +91,12 @@ public static class WindowsShellHelper
             {
                 return OpenMsSettingsUri(target);
             }
+            // Raw MSIX / WinRT AUMID (e.g. "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
+            if (target.Contains('!') && !File.Exists(target) && !Directory.Exists(target) && !target.Contains("://"))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{target}") { UseShellExecute = true });
+                return true;
+            }
             Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             return true;
         }

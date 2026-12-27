@@ -15,6 +15,8 @@ public sealed class NotesService(NoteRepository repo)
 
     public event Action? NotesChanged;
 
+    public void NotifyExternalChange() => NotesChanged?.Invoke();
+
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await repo.SeedBuiltInTemplatesAsync(ct).ConfigureAwait(false);

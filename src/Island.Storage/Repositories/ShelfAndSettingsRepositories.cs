@@ -353,6 +353,7 @@ public sealed class DataEraser(IslandDatabase db, ISecretStore secretStore)
         TryDeleteDirectoryContents(db.BackupsDirectory);
         TryDeleteDirectoryContents(db.SavedCopiesDirectory);
         TryDeleteDirectoryContents(db.AttachmentsDirectory);
+        TryDeleteDirectoryContents(db.TempExportsDirectory);
 
         if (!string.IsNullOrWhiteSpace(logsDirectory))
         {

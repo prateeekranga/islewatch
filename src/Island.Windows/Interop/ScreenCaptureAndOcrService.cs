@@ -139,27 +139,35 @@ public sealed class ScreenCaptureAndOcrService
                     int cropH = Math.Clamp(region.Height, 1, winH - cropY);
 
                     var roiDc = PInvoke.CreateCompatibleDC(screenDc);
-                    var roiBmp = PInvoke.CreateCompatibleBitmap(screenDc, cropW, cropH);
+                    if (roiDc == HDC.Null) return null;
                     try
                     {
-                        var oldSrc = PInvoke.SelectObject(memDc, hBmp);
-                        var oldRoi = PInvoke.SelectObject(roiDc, roiBmp);
+                        var roiBmp = PInvoke.CreateCompatibleBitmap(screenDc, cropW, cropH);
+                        if (roiBmp == HBITMAP.Null) return null;
                         try
                         {
-                            PInvoke.BitBlt(roiDc, 0, 0, cropW, cropH, memDc, cropX, cropY, ROP_CODE.SRCCOPY);
+                            var oldSrc = PInvoke.SelectObject(memDc, hBmp);
+                            var oldRoi = PInvoke.SelectObject(roiDc, roiBmp);
+                            try
+                            {
+                                PInvoke.BitBlt(roiDc, 0, 0, cropW, cropH, memDc, cropX, cropY, ROP_CODE.SRCCOPY);
+                            }
+                            finally
+                            {
+                                PInvoke.SelectObject(memDc, oldSrc);
+                                PInvoke.SelectObject(roiDc, oldRoi);
+                            }
+
+                            var bgra = ReadBitmapBgra32(roiDc, roiBmp, cropW, cropH);
+                            return bgra is not null ? (bgra, cropW, cropH) : null;
                         }
                         finally
                         {
-                            PInvoke.SelectObject(memDc, oldSrc);
-                            PInvoke.SelectObject(roiDc, oldRoi);
+                            PInvoke.DeleteObject(roiBmp);
                         }
-
-                        var bgra = ReadBitmapBgra32(roiDc, roiBmp, cropW, cropH);
-                        return bgra is not null ? (bgra, cropW, cropH) : null;
                     }
                     finally
                     {
-                        PInvoke.DeleteObject(roiBmp);
                         PInvoke.DeleteDC(roiDc);
                     }
                 }
@@ -193,7 +201,7 @@ public sealed class ScreenCaptureAndOcrService
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
         encoder.SetPixelData(
             BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
+            BitmapAlphaMode.Ignore,
             (uint)width,
             (uint)height,
             96,
@@ -244,7 +252,7 @@ public sealed class ScreenCaptureAndOcrService
             BitmapPixelFormat.Bgra8,
             width,
             height,
-            BitmapAlphaMode.Premultiplied);
+            BitmapAlphaMode.Ignore);
 
         var ocrResult = await engine.RecognizeAsync(softwareBitmap);
         return ocrResult?.Text;
@@ -257,23 +265,31 @@ public sealed class ScreenCaptureAndOcrService
         try
         {
             var memDc = PInvoke.CreateCompatibleDC(screenDc);
-            var hBmp = PInvoke.CreateCompatibleBitmap(screenDc, width, height);
+            if (memDc == HDC.Null) return null;
             try
             {
-                var old = PInvoke.SelectObject(memDc, hBmp);
+                var hBmp = PInvoke.CreateCompatibleBitmap(screenDc, width, height);
+                if (hBmp == HBITMAP.Null) return null;
                 try
                 {
-                    PInvoke.BitBlt(memDc, 0, 0, width, height, screenDc, screenX, screenY, ROP_CODE.SRCCOPY);
+                    var old = PInvoke.SelectObject(memDc, hBmp);
+                    try
+                    {
+                        PInvoke.BitBlt(memDc, 0, 0, width, height, screenDc, screenX, screenY, ROP_CODE.SRCCOPY);
+                    }
+                    finally
+                    {
+                        PInvoke.SelectObject(memDc, old);
+                    }
+                    return ReadBitmapBgra32(memDc, hBmp, width, height);
                 }
                 finally
                 {
-                    PInvoke.SelectObject(memDc, old);
+                    PInvoke.DeleteObject(hBmp);
                 }
-                return ReadBitmapBgra32(memDc, hBmp, width, height);
             }
             finally
             {
-                PInvoke.DeleteObject(hBmp);
                 PInvoke.DeleteDC(memDc);
             }
         }
@@ -302,7 +318,15 @@ public sealed class ScreenCaptureAndOcrService
         fixed (byte* ptr = pixels)
         {
             int lines = PInvoke.GetDIBits(hdc, hBmp, 0, (uint)height, ptr, &bmi, DIB_USAGE.DIB_RGB_COLORS);
-            return lines > 0 ? pixels : null;
+            if (lines <= 0) return null;
         }
+
+        // GDI BitBlt / PrintWindow leaves alpha bytes as 0x00 on opaque desktop windows; normalize to opaque 0xFF
+        for (int i = 3; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 255;
+        }
+
+        return pixels;
     }
 }

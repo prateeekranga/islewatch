@@ -28,6 +28,7 @@ public sealed class IslandSpringAnimator
     private readonly CompositionSpriteShape _rimShape;
     private readonly CompositionColorBrush _rimBrush;
     private readonly UISettings _uiSettings = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
     private IslandMetrics _currentMetrics = IslandMetrics.ForState(IslandState.Resting);
     private UIElement? _activeContent;
@@ -127,6 +128,7 @@ public sealed class IslandSpringAnimator
             {
                 AnimationSettled?.Invoke(capturedTarget);
             }
+            DeferDispose(batch);
         }
         batch.Completed += OnBatchCompleted;
         _pillGeometry.StartAnimation("Size", sizeSpring);
@@ -157,6 +159,7 @@ public sealed class IslandSpringAnimator
                 {
                     capturedOut.Visibility = Visibility.Collapsed;
                 }
+                DeferDispose(batch);
             }
             batch.Completed += OnFadeOutCompleted;
             outVis.StartAnimation("Opacity", fadeOut);
@@ -189,6 +192,17 @@ public sealed class IslandSpringAnimator
                 slide.Period = TimeSpan.FromMilliseconds(DesignTokens.SpringMovePeriodMs);
                 inVis.StartAnimation("Translation", slide);
             }
+        }
+    }
+
+    private void DeferDispose(CompositionScopedBatch batch)
+    {
+        if (_dispatcher is not null)
+        {
+            _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                try { batch.Dispose(); } catch { }
+            });
         }
     }
 

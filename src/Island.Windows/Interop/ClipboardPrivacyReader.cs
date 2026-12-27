@@ -39,7 +39,7 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
     private readonly uint _fmtHtmlFormat;
     private readonly ConcurrentDictionary<string, byte> _ignoredProcesses = new(StringComparer.OrdinalIgnoreCase);
 
-    private uint _lastSequenceNumber;
+    private int _lastSequenceNumber;
     private bool _listening;
     private int _suppressionDepth;
 
@@ -72,7 +72,7 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
     public void StartListening()
     {
         if (_listening || _listenerHwnd == HWND.Null) return;
-        _lastSequenceNumber = PInvoke.GetClipboardSequenceNumber();
+        Volatile.Write(ref _lastSequenceNumber, unchecked((int)PInvoke.GetClipboardSequenceNumber()));
         _listening = PInvoke.AddClipboardFormatListener(_listenerHwnd);
     }
 
@@ -87,12 +87,11 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
     /// </summary>
     public async Task<ClipboardSnapshot?> TryReadSnapshotAsync(bool requireNewSequence = true, CancellationToken ct = default)
     {
-        var seq = PInvoke.GetClipboardSequenceNumber();
-        if (requireNewSequence && seq == _lastSequenceNumber)
+        var seq = unchecked((int)PInvoke.GetClipboardSequenceNumber());
+        if (requireNewSequence && seq == Volatile.Read(ref _lastSequenceNumber))
         {
             return null;
         }
-        _lastSequenceNumber = seq;
 
         // Check source process BEFORE opening clipboard
         var (ownerProc, ownerPid, ownerTitle) = GetClipboardOwnerInfo();
@@ -100,12 +99,14 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
         // Ignore our own clipboard writes during listener-driven SmartCopy/CollectMode (prevents feedback loop!)
         if (requireNewSequence && ownerPid == (uint)Environment.ProcessId)
         {
+            Interlocked.Exchange(ref _lastSequenceNumber, seq);
             return null;
         }
 
         if (!string.IsNullOrWhiteSpace(ownerProc) &&
             (_ignoredProcesses.ContainsKey(ownerProc) || _ignoredProcesses.ContainsKey(Path.GetFileNameWithoutExtension(ownerProc))))
         {
+            if (requireNewSequence) Interlocked.Exchange(ref _lastSequenceNumber, seq);
             return new ClipboardSnapshot(null, null, ownerProc, BlockedAsPrivate: true);
         }
 
@@ -122,7 +123,13 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
 
         if (!opened)
         {
+            // Do NOT advance _lastSequenceNumber when OpenClipboard fails so a subsequent retry can read it.
             return null;
+        }
+
+        if (requireNewSequence)
+        {
+            Interlocked.Exchange(ref _lastSequenceNumber, seq);
         }
 
         try
@@ -134,10 +141,10 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
                 return new ClipboardSnapshot(null, null, ownerProc, BlockedAsPrivate: true);
             }
 
-            // Privacy check 3: CanIncludeInClipboardHistory == 0 (DWORD)
+            // Privacy check 3: CanIncludeInClipboardHistory == 0 or unreadable (fail closed, Medium #15)
             if (_fmtCanIncludeHistory != 0 && PInvoke.IsClipboardFormatAvailable(_fmtCanIncludeHistory))
             {
-                if (ReadDwordFormat(_fmtCanIncludeHistory) == 0)
+                if (ReadDwordFormat(_fmtCanIncludeHistory) is null or 0)
                 {
                     return new ClipboardSnapshot(null, null, ownerProc, BlockedAsPrivate: true);
                 }
@@ -159,55 +166,78 @@ public sealed partial class ClipboardPrivacyReader : IDisposable
 
     public static bool TrySetUnicodeText(nint ownerHwnd, string text)
     {
-        for (int attempt = 0; attempt < 3; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            if (PInvoke.OpenClipboard(HandleUtil.ToHwnd(ownerHwnd)))
+            if (TrySetUnicodeTextOnce(ownerHwnd, text))
             {
+                return true;
+            }
+            if (attempt < 4) Thread.Sleep(15);
+        }
+        return false;
+    }
+
+    public static async Task<bool> TrySetUnicodeTextAsync(nint ownerHwnd, string text, CancellationToken ct = default)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            if (TrySetUnicodeTextOnce(ownerHwnd, text))
+            {
+                return true;
+            }
+            if (attempt < 4) await Task.Delay(20, ct).ConfigureAwait(false);
+        }
+        return false;
+    }
+
+    private static bool TrySetUnicodeTextOnce(nint ownerHwnd, string text)
+    {
+        if (!PInvoke.OpenClipboard(HandleUtil.ToHwnd(ownerHwnd)))
+        {
+            return false;
+        }
+
+        try
+        {
+            PInvoke.EmptyClipboard();
+            var byteCount = (nuint)((text.Length + 1) * sizeof(char));
+            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
+            if (hGlobal == HGLOBAL.Null) return false;
+
+            unsafe
+            {
+                var ptr = PInvoke.GlobalLock(hGlobal);
+                if (ptr is null)
+                {
+                    PInvoke.GlobalFree(hGlobal);
+                    return false;
+                }
                 try
                 {
-                    PInvoke.EmptyClipboard();
-                    var byteCount = (nuint)((text.Length + 1) * sizeof(char));
-                    var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
-                    if (hGlobal == HGLOBAL.Null) return false;
-
-                    unsafe
+                    fixed (char* src = text)
                     {
-                        var ptr = PInvoke.GlobalLock(hGlobal);
-                        if (ptr is null)
-                        {
-                            PInvoke.GlobalFree(hGlobal);
-                            return false;
-                        }
-                        try
-                        {
-                            fixed (char* src = text)
-                            {
-                                Buffer.MemoryCopy(src, ptr, byteCount, (nuint)(text.Length * sizeof(char)));
-                            }
-                            ((char*)ptr)[text.Length] = '\0';
-                        }
-                        finally
-                        {
-                            PInvoke.GlobalUnlock(hGlobal);
-                        }
+                        Buffer.MemoryCopy(src, ptr, byteCount, (nuint)(text.Length * sizeof(char)));
                     }
-
-                    var setResult = PInvoke.SetClipboardData(CfUnicodeText, HandleUtil.FromHGlobal(hGlobal));
-                    if (setResult == HANDLE.Null)
-                    {
-                        PInvoke.GlobalFree(hGlobal);
-                        return false;
-                    }
-                    return true;
+                    ((char*)ptr)[text.Length] = '\0';
                 }
                 finally
                 {
-                    PInvoke.CloseClipboard();
+                    PInvoke.GlobalUnlock(hGlobal);
                 }
             }
-            if (attempt < 2) Thread.SpinWait(500);
+
+            var setResult = PInvoke.SetClipboardData(CfUnicodeText, HandleUtil.FromHGlobal(hGlobal));
+            if (setResult == HANDLE.Null)
+            {
+                PInvoke.GlobalFree(hGlobal);
+                return false;
+            }
+            return true;
         }
-        return false;
+        finally
+        {
+            PInvoke.CloseClipboard();
+        }
     }
 
     private static unsafe int? ReadDwordFormat(uint format)

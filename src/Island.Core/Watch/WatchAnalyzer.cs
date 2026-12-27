@@ -59,6 +59,7 @@ public sealed partial class WatchSessionEvaluator
     private GrayscaleFrame? _lastChangedFrame;
     private DateTimeOffset _lastChangeUtc;
     private double? _lastPercent;
+    private double? _trackedFilledLuma;
     private int _consecutiveFullReadings;
     private bool _stuckAlertRaised;
 
@@ -105,7 +106,7 @@ public sealed partial class WatchSessionEvaluator
         var diffFromLastChanged = ComputeMeanAbsoluteDifference(_lastChangedFrame, frame);
         bool visuallyChanged = diffFromLastChanged >= 6.0; // filters 1-2 LSB compression/cursor noise
 
-        double? pct = ExtractPercentage(ocrText) ?? EstimateProgressBarFill(frame);
+        double? pct = ExtractPercentage(ocrText) ?? EstimateProgressBarFillWithHistory(frame);
 
         if (pct.HasValue)
         {
@@ -199,6 +200,7 @@ public sealed partial class WatchSessionEvaluator
             return new WatchReading(WatchState.StuckAlert, _lastPercent, null, label, nextInterval, true);
         }
 
+        CurrentState = WatchState.Watching;
         var eta = EstimateTimeRemaining();
         var status = _lastPercent.HasValue
             ? (eta.HasValue ? $"{_lastPercent.Value:0}% · ~{FormatEta(eta.Value)} left" : $"{_lastPercent.Value:0}%")
@@ -217,6 +219,7 @@ public sealed partial class WatchSessionEvaluator
             return new WatchReading(WatchState.StuckAlert, null, null, $"{_config.TargetAppName} stopped changing", nextInterval, true);
         }
 
+        CurrentState = WatchState.Watching;
         return new WatchReading(WatchState.Watching, null, null, $"Monitoring {_config.TargetAppName}", nextInterval, false);
     }
 
@@ -267,6 +270,49 @@ public sealed partial class WatchSessionEvaluator
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Instance-aware progress bar fill estimator that remembers the tracked filled-bar brightness so a
+    /// visual-only bar that transitions from >=85% to uniformly filled (100%) completes reliably (High #6).
+    /// </summary>
+    private double? EstimateProgressBarFillWithHistory(GrayscaleFrame frame)
+    {
+        if (frame.Width < 20 || frame.Height < 4 || frame.Pixels.Length < frame.Width * frame.Height)
+        {
+            return null;
+        }
+        if ((double)frame.Width / frame.Height < 3.0)
+        {
+            return null;
+        }
+
+        int midRow = frame.Height / 2;
+        int rowOffset = midRow * frame.Width;
+        var row = frame.Pixels.AsSpan(rowOffset, frame.Width);
+
+        double leftAvg = (row[1] + row[2] + row[3]) / 3.0;
+        double rightAvg = (row[^2] + row[^3] + row[^4]) / 3.0;
+        double contrast = Math.Abs(leftAvg - rightAvg);
+
+        if (contrast < 25.0)
+        {
+            if (_lastPercent is >= 85.0 &&
+                _trackedFilledLuma.HasValue &&
+                Math.Abs(leftAvg - _trackedFilledLuma.Value) <= 18.0 &&
+                Math.Abs(rightAvg - _trackedFilledLuma.Value) <= 18.0)
+            {
+                return 100.0;
+            }
+            return null;
+        }
+
+        var pct = EstimateProgressBarFill(frame);
+        if (pct.HasValue && pct.Value >= 50.0)
+        {
+            _trackedFilledLuma = leftAvg;
+        }
+        return pct;
     }
 
     /// <summary>

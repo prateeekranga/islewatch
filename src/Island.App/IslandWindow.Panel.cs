@@ -128,8 +128,14 @@ public sealed partial class IslandWindow
         if (!snap.IsLiveStream && snap.Duration > TimeSpan.Zero)
         {
             PeekSeekBar.Visibility = Visibility.Visible;
-            PeekSeekBar.Maximum = snap.Duration.TotalSeconds;
-            PeekSeekBar.Value = Math.Clamp(snap.Position.TotalSeconds, 0, snap.Duration.TotalSeconds);
+            PeekSeekBar.IsEnabled = snap.CanSeek;
+            if (!_isUserSeeking)
+            {
+                _suppressSeekChanged = true;
+                PeekSeekBar.Maximum = snap.Duration.TotalSeconds;
+                PeekSeekBar.Value = Math.Clamp(snap.Position.TotalSeconds, 0, snap.Duration.TotalSeconds);
+                _suppressSeekChanged = false;
+            }
         }
         else
         {
@@ -180,6 +186,52 @@ public sealed partial class IslandWindow
     private async void MediaPlayPause_Click(object sender, RoutedEventArgs e) => await _services.Media.TogglePlayPauseAsync();
     private async void MediaNext_Click(object sender, RoutedEventArgs e) => await _services.Media.NextAsync();
     private async void MediaPrev_Click(object sender, RoutedEventArgs e) => await _services.Media.PreviousAsync();
+
+    private void PeekSeekBar_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_suppressSeekChanged) return;
+        var snap = _services.Media.Current;
+        if (snap is null || !snap.CanSeek || snap.IsLiveStream) return;
+
+        _isUserSeeking = true;
+        var targetSec = e.NewValue;
+        var prev = _seekDebounceCts;
+        _seekDebounceCts = null;
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+            prev.Dispose();
+        }
+        var cts = new CancellationTokenSource();
+        _seekDebounceCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(150, token).ConfigureAwait(false);
+                await _services.Media.SeekAsync(TimeSpan.FromSeconds(targetSec)).ConfigureAwait(false);
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (ReferenceEquals(_seekDebounceCts, cts)) _isUserSeeking = false;
+                });
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private async void PeekSeekBar_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_isUserSeeking) return;
+        _seekDebounceCts?.Cancel();
+        _isUserSeeking = false;
+        var snap = _services.Media.Current;
+        if (snap is { CanSeek: true, IsLiveStream: false })
+        {
+            await _services.Media.SeekAsync(TimeSpan.FromSeconds(PeekSeekBar.Value));
+        }
+    }
 
     // ==================== WATCHES & TIMERS UI ====================
 
@@ -401,17 +453,25 @@ public sealed partial class IslandWindow
 
     private async void ExportTasksMarkdown_Click(object sender, RoutedEventArgs e)
     {
-        var tasks = await _services.Tasks.ListTasksAsync(includeCompleted: true);
-        var sb = new StringBuilder("# IslandApp Tasks\n\n");
-        foreach (var t in tasks)
+        try
         {
-            var box = t.DoneUtc.HasValue ? "[x]" : "[ ]";
-            var due = t.DueUtc.HasValue ? $" (due {t.DueUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm})" : "";
-            sb.AppendLine($"- {box} {t.Title}{due}");
+            var tasks = await _services.Tasks.ListTasksAsync(includeCompleted: true);
+            var sb = new StringBuilder("# IslandApp Tasks\n\n");
+            foreach (var t in tasks)
+            {
+                var box = t.DoneUtc.HasValue ? "[x]" : "[ ]";
+                var due = t.DueUtc.HasValue ? $" (due {t.DueUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm})" : "";
+                sb.AppendLine($"- {box} {t.Title}{due}");
+            }
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"island-tasks-{DateTime.Now:yyyyMMdd}.md");
+            await File.WriteAllTextAsync(path, sb.ToString(), Encoding.UTF8);
+            WindowsShellHelper.RevealInExplorer(path);
         }
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"island-tasks-{DateTime.Now:yyyyMMdd}.md");
-        await File.WriteAllTextAsync(path, sb.ToString(), Encoding.UTF8);
-        WindowsShellHelper.RevealInExplorer(path);
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Tasks", "export_failed", ex);
+            PublishToast("Tasks", "Could not export tasks Markdown file.");
+        }
     }
 
     // ==================== MESSAGES UI ====================
@@ -584,24 +644,28 @@ public sealed partial class IslandWindow
             var captured = note;
             btn.DragStarting += async (_, dragArgs) =>
             {
+                _isInternalDragActive = true;
                 var deferral = dragArgs.GetDeferral();
                 try
                 {
                     dragArgs.AllowedOperations = DataPackageOperation.Copy;
                     dragArgs.Data.RequestedOperation = DataPackageOperation.Copy;
-                    var md = MarkdownNoteExporter.RenderNoteMarkdown(captured);
                     dragArgs.Data.SetText(string.IsNullOrWhiteSpace(captured.Body) ? captured.Title : captured.Body);
-                    var tempDir = Path.Combine(Path.GetTempPath(), "IslandApp-NoteDrag");
-                    var exportedPath = await MarkdownNoteExporter.ExportNoteToDirectoryAsync(captured, tempDir);
+                    Directory.CreateDirectory(_services.Database.TempExportsDirectory);
+                    var exportedPath = await MarkdownNoteExporter.ExportNoteToDirectoryAsync(captured, _services.Database.TempExportsDirectory);
                     var sf = await StorageFile.GetFileFromPathAsync(exportedPath);
                     dragArgs.Data.SetStorageItems([sf], readOnly: true);
                 }
-                catch { }
+                catch
+                {
+                    _isInternalDragActive = false;
+                }
                 finally
                 {
                     deferral.Complete();
                 }
             };
+            btn.DropCompleted += InternalDrag_DropCompleted;
             var stack = new StackPanel { Spacing = 1 };
             stack.Children.Add(new TextBlock
             {
@@ -1059,10 +1123,18 @@ public sealed partial class IslandWindow
 
     private async void NotesExportAll_Click(object sender, RoutedEventArgs e)
     {
-        var exportDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-{DateTime.Now:yyyyMMdd}");
-        int count = await _services.Notes.ExportAllNotesAsync(exportDir);
-        PublishToast("Notes Exported", $"Exported {count} notes to {exportDir}");
-        WindowsShellHelper.OpenFileOrFolder(exportDir);
+        try
+        {
+            var exportDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-{DateTime.Now:yyyyMMdd}");
+            int count = await _services.Notes.ExportAllNotesAsync(exportDir);
+            PublishToast("Notes Exported", $"Exported {count} notes to {exportDir}");
+            WindowsShellHelper.OpenFileOrFolder(exportDir);
+        }
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Notes", "export_failed", ex);
+            PublishToast("Notes", "Could not export notes.");
+        }
     }
 
     private async void PinSelectedNote_Click(object sender, RoutedEventArgs e)
@@ -1076,7 +1148,7 @@ public sealed partial class IslandWindow
         OpenPinnedNoteWindow(_selectedNote, pin);
     }
 
-    private void OpenPinnedNoteWindow(NoteRecord note, NotePinRecord pin)
+    private void OpenPinnedNoteWindow(NoteRecord note, NotePinRecord pin, bool persistPin = true)
     {
         if (_pinnedNoteWindows.TryGetValue(note.Id, out var existing))
         {
@@ -1084,7 +1156,7 @@ public sealed partial class IslandWindow
             return;
         }
 
-        var win = new PinnedNoteWindow(_services, note, pin);
+        var win = new PinnedNoteWindow(_services, note, pin, persistPin);
         win.Closed += (_, _) => _pinnedNoteWindows.Remove(note.Id);
         _pinnedNoteWindows[note.Id] = win;
         win.Activate();
@@ -1111,11 +1183,17 @@ public sealed partial class IslandWindow
     private async void DeleteSelectedNote_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedNote is null) return;
-        _lastDeletedNoteId = _selectedNote.Id;
-        await _services.Notes.SoftDeleteAsync(_selectedNote.Id);
+        _noteAutosaveCts?.Cancel();
+        _noteDirty = false;
+        var idToDelete = _selectedNote.Id;
+        _lastDeletedNoteId = idToDelete;
         _selectedNote = null;
+        _suppressNoteChangeEvents = true;
         NoteTitleBox.Text = string.Empty;
         NoteBodyBox.Text = string.Empty;
+        _suppressNoteChangeEvents = false;
+
+        await _services.Notes.SoftDeleteAsync(idToDelete);
         _services.Publish(new IslandEvent(
             Id: $"note_deleted:{_lastDeletedNoteId}",
             Source: "Note moved to bin (30 days)",
@@ -1155,9 +1233,11 @@ public sealed partial class IslandWindow
     private async Task RefreshShelfListAsync()
     {
         var items = await _services.Shelf.ListItemsAsync();
+        // High #7: Offload File.Exists / Directory.Exists (which can stall on network shares) off the UI thread!
+        var itemsWithStatus = await Task.Run(() => items.Select(i => (Item: i, Missing: i.IsMissingOnDisk)).ToList());
         ShelfItemsPanel.Children.Clear();
 
-        if (items.Count == 0)
+        if (itemsWithStatus.Count == 0)
         {
             ShelfItemsPanel.Children.Add(new TextBlock
             {
@@ -1168,9 +1248,8 @@ public sealed partial class IslandWindow
             return;
         }
 
-        foreach (var item in items)
+        foreach (var (item, missing) in itemsWithStatus)
         {
-            bool missing = item.IsMissingOnDisk;
             var card = new Border
             {
                 Background = (Brush)Application.Current.Resources["SurfaceCardBrush"],
@@ -1183,6 +1262,7 @@ public sealed partial class IslandWindow
             var captured = item;
             card.DragStarting += async (_, args) =>
             {
+                _isInternalDragActive = true;
                 var deferral = args.GetDeferral();
                 try
                 {
@@ -1211,12 +1291,16 @@ public sealed partial class IslandWindow
                         args.Data.SetText(captured.Content);
                     }
                 }
-                catch { /* missing/unaccessible file */ }
+                catch
+                {
+                    _isInternalDragActive = false;
+                }
                 finally
                 {
                     deferral.Complete();
                 }
             };
+            card.DropCompleted += InternalDrag_DropCompleted;
 
             var row = new Grid { ColumnSpacing = 8 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1288,9 +1372,15 @@ public sealed partial class IslandWindow
         }
     }
 
+    private void InternalDrag_DropCompleted(UIElement sender, DropCompletedEventArgs args)
+    {
+        _isInternalDragActive = false;
+    }
+
     // FILE-2 & FILE-4: Drag ALL held disk files out together (Copy by default, Move only when Shift is held)
     private async void ShelfDragAll_DragStarting(UIElement sender, DragStartingEventArgs args)
     {
+        _isInternalDragActive = true;
         var deferral = args.GetDeferral();
         try
         {
@@ -1308,6 +1398,7 @@ public sealed partial class IslandWindow
             if (storageItems.Count == 0)
             {
                 args.Cancel = true;
+                _isInternalDragActive = false;
                 return;
             }
 
@@ -1322,7 +1413,11 @@ public sealed partial class IslandWindow
                 : DataPackageOperation.Copy;
             args.Data.SetStorageItems(storageItems, readOnly: mode == DragTransferMode.Copy);
         }
-        catch { args.Cancel = true; }
+        catch
+        {
+            args.Cancel = true;
+            _isInternalDragActive = false;
+        }
         finally
         {
             deferral.Complete();
@@ -1353,9 +1448,19 @@ public sealed partial class IslandWindow
         BrainDumpPreviewList.Children.Clear();
         BrainDumpPreviewList.Children.Add(new TextBlock { Text = "Turning thoughts into a plan…", FontSize = 12 });
 
+        var prevToolCts = _toolAiCts;
+        _toolAiCts = null;
+        if (prevToolCts is not null)
+        {
+            try { prevToolCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevToolCts.Dispose();
+        }
+        var toolCts = new CancellationTokenSource();
+        _toolAiCts = toolCts;
+
         try
         {
-            var plan = await _services.Ai.BrainDumpToPlanAsync(raw);
+            var plan = await _services.Ai.BrainDumpToPlanAsync(raw, toolCts.Token);
             _pendingBrainDumpTasks = plan.Tasks;
             BrainDumpPreviewList.Children.Clear();
             foreach (var item in plan.Tasks)

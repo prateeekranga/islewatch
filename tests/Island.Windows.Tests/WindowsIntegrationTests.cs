@@ -87,4 +87,34 @@ public sealed class WindowsIntegrationTests
         Assert.False(WindowsShellHelper.OpenSafeUrl("file:///C:/Windows/notepad.exe"));
         Assert.False(WindowsShellHelper.OpenMsSettingsUri("https://evil.example"));
     }
+
+    [Fact]
+    public async Task ScreenCaptureAndOcrService_ProducesOpaquePngAndValidOcrBuffer()
+    {
+        var png = await ScreenCaptureAndOcrService.CaptureScreenRectAsPngAsync(0, 0, 32, 32);
+        Assert.NotNull(png);
+        Assert.True(png!.Length > 64);
+
+        // Decode PNG back and verify every pixel is opaque (alpha == 255), never transparent 0x00!
+        using var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await stream.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(png));
+        stream.Seek(0);
+        var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+        var pixelData = await decoder.GetPixelDataAsync(
+            global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+            global::Windows.Graphics.Imaging.BitmapAlphaMode.Straight,
+            new global::Windows.Graphics.Imaging.BitmapTransform(),
+            global::Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation,
+            global::Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+        var bytes = pixelData.DetachPixelData();
+        Assert.Equal(32 * 32 * 4, bytes.Length);
+        for (int i = 3; i < bytes.Length; i += 4)
+        {
+            Assert.Equal((byte)255, bytes[i]);
+        }
+
+        // Verify Windows.Media.Ocr accepts our BitmapAlphaMode.Ignore BGRA32 buffer without throwing
+        var ocr = new ScreenCaptureAndOcrService();
+        _ = await ocr.RecognizeTextAsync(bytes, 32, 32);
+    }
 }

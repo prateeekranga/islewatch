@@ -29,7 +29,9 @@ public sealed class SmartCopyFeature : IIslandFeature
     private readonly SettingsRepository _settings;
     private ClipboardPrivacyReader? _reader;
     private IEventSink? _sink;
+    private readonly object _debounceGate = new();
     private CancellationTokenSource? _debounceCts;
+    private bool _disposed;
 
     private bool _collectModeActive;
     private int _collectedCount;
@@ -41,6 +43,7 @@ public sealed class SmartCopyFeature : IIslandFeature
     public int CollectedCount => _collectedCount;
 
     public event Action<bool, int>? CollectModeChanged;
+    public event Action<NoteRecord>? CollectedNoteSaved;
 
     public SmartCopyFeature(NoteRepository notes, SettingsRepository settings, SmartCopyEngine? engine = null)
     {
@@ -105,10 +108,16 @@ public sealed class SmartCopyFeature : IIslandFeature
             return;
         }
 
-        _debounceCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _debounceCts = cts;
-        var ct = cts.Token;
+        CancellationTokenSource cts;
+        CancellationToken ct;
+        lock (_debounceGate)
+        {
+            if (_disposed) return;
+            try { _debounceCts?.Cancel(); } catch (ObjectDisposedException) { }
+            cts = new CancellationTokenSource();
+            _debounceCts = cts;
+            ct = cts.Token;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -119,7 +128,15 @@ public sealed class SmartCopyFeature : IIslandFeature
             }
             catch (OperationCanceledException) { }
             catch { /* isolate feature errors */ }
-        }, ct);
+            finally
+            {
+                lock (_debounceGate)
+                {
+                    if (ReferenceEquals(_debounceCts, cts)) _debounceCts = null;
+                }
+                cts.Dispose();
+            }
+        });
     }
 
     private async Task ProcessClipboardChangeAsync(CancellationToken ct)
@@ -164,6 +181,7 @@ public sealed class SmartCopyFeature : IIslandFeature
 
             await _notes.UpsertAsync(note, ct).ConfigureAwait(false);
             _collectedCount++;
+            CollectedNoteSaved?.Invoke(note);
             CollectModeChanged?.Invoke(true, _collectedCount);
             return;
         }
@@ -184,8 +202,11 @@ public sealed class SmartCopyFeature : IIslandFeature
 
     public ValueTask DisposeAsync()
     {
-        _debounceCts?.Cancel();
-        _debounceCts?.Dispose();
+        lock (_debounceGate)
+        {
+            _disposed = true;
+            try { _debounceCts?.Cancel(); } catch (ObjectDisposedException) { }
+        }
         return ValueTask.CompletedTask;
     }
 }

@@ -70,12 +70,18 @@ public static class SelectionAndPasteInterop
             }
         }
 
+        // High #4: if clipboard did not change, nothing was selected or UIPI blocked Ctrl+C — never read stale clipboard!
+        if (PInvoke.GetClipboardSequenceNumber() == seqBefore)
+        {
+            return null;
+        }
+
         var captured = await clipboardReader.TryReadSnapshotAsync(requireNewSequence: false, ct).ConfigureAwait(false);
 
         // Restore prior clipboard text when we overwrote it
-        if (priorText is not null && PInvoke.GetClipboardSequenceNumber() != seqBefore)
+        if (priorText is not null)
         {
-            ClipboardPrivacyReader.TrySetUnicodeText(ownHwnd, priorText);
+            await ClipboardPrivacyReader.TrySetUnicodeTextAsync(ownHwnd, priorText, ct).ConfigureAwait(false);
         }
 
         if (captured is null || captured.BlockedAsPrivate || string.IsNullOrWhiteSpace(captured.Text))
@@ -108,7 +114,7 @@ public static class SelectionAndPasteInterop
     {
         if (expectedTargetHwnd == 0 || !PInvoke.IsWindow(new HWND(expectedTargetHwnd)))
         {
-            ClipboardPrivacyReader.TrySetUnicodeText(ownHwnd, replacementText);
+            await ClipboardPrivacyReader.TrySetUnicodeTextAsync(ownHwnd, replacementText, ct).ConfigureAwait(false);
             return ReplaceResultKind.CopiedBecauseTargetClosed;
         }
 
@@ -119,7 +125,7 @@ public static class SelectionAndPasteInterop
         var currentFg = PInvoke.GetForegroundWindow();
         if (HandleUtil.ToNint(currentFg) != expectedTargetHwnd)
         {
-            ClipboardPrivacyReader.TrySetUnicodeText(ownHwnd, replacementText);
+            await ClipboardPrivacyReader.TrySetUnicodeTextAsync(ownHwnd, replacementText, ct).ConfigureAwait(false);
             return ReplaceResultKind.CopiedBecauseFocusMoved;
         }
 
@@ -127,7 +133,7 @@ public static class SelectionAndPasteInterop
         var prior = await clipboardReader.TryReadSnapshotAsync(requireNewSequence: false, ct).ConfigureAwait(false);
         string? priorText = prior is { BlockedAsPrivate: false } ? prior.Text : null;
 
-        if (!ClipboardPrivacyReader.TrySetUnicodeText(ownHwnd, replacementText))
+        if (!await ClipboardPrivacyReader.TrySetUnicodeTextAsync(ownHwnd, replacementText, ct).ConfigureAwait(false))
         {
             return ReplaceResultKind.Failed;
         }
@@ -143,7 +149,7 @@ public static class SelectionAndPasteInterop
 
         if (priorText is not null)
         {
-            ClipboardPrivacyReader.TrySetUnicodeText(ownHwnd, priorText);
+            await ClipboardPrivacyReader.TrySetUnicodeTextAsync(ownHwnd, priorText, ct).ConfigureAwait(false);
         }
 
         return ReplaceResultKind.Replaced;

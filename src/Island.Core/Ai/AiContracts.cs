@@ -125,9 +125,16 @@ public static class AiSafety
     /// </summary>
     public static string WrapUntrustedContent(string label, string untrustedText)
     {
+        var safeLabel = (label ?? "content")
+            .Replace("\"", "'")
+            .Replace("<", "")
+            .Replace(">", "")
+            .Replace("\r", " ")
+            .Replace("\n", " ")
+            .Trim();
         var sanitized = untrustedText
             .Replace("</content", "&lt;/content", StringComparison.OrdinalIgnoreCase)
             .Replace("<content", "&lt;content", StringComparison.OrdinalIgnoreCase);
-        return $"<content label=\"{label.Replace("\"", "'")}\">\n{sanitized}\n</content>";
+        return $"<content label=\"{safeLabel}\">\n{sanitized}\n</content>";
     }
 }

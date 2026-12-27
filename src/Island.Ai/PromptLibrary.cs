@@ -38,7 +38,9 @@ public static class PromptLibrary
         var sb = new StringBuilder(basePrompt).AppendLine().AppendLine("<samples>");
         for (int i = 0; i < Math.Min(5, writingSamples.Count); i++)
         {
-            var sample = writingSamples[i].Replace("</samples>", "", StringComparison.OrdinalIgnoreCase);
+            var sample = writingSamples[i]
+                .Replace("</samples", "&lt;/samples", StringComparison.OrdinalIgnoreCase)
+                .Replace("<samples", "&lt;samples", StringComparison.OrdinalIgnoreCase);
             sb.AppendLine($"Sample {i + 1}: {sample.Trim()}");
         }
         sb.AppendLine("</samples>");

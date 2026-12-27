@@ -49,6 +49,7 @@ public sealed partial class IslandWindow
         _attachedFilePath = null;
         _attachedCustomLabel = null;
         _attachedCustomText = null;
+        _attachedImageBytes = null;
         OpenCommandPalette();
     }
 
@@ -82,6 +83,7 @@ public sealed partial class IslandWindow
         _attachedFilePath = null;
         _attachedCustomLabel = null;
         _attachedCustomText = null;
+        _attachedImageBytes = null;
         UpdateCommandAttachmentChip();
     }
 
@@ -463,6 +465,10 @@ public sealed partial class IslandWindow
         {
             list.Add(new AiAttachment(_attachedCustomLabel ?? "Attached content", AiAttachmentKind.Text, TextContent: _attachedCustomText));
         }
+        else if (_attachedImageBytes is { Length: > 0 })
+        {
+            list.Add(new AiAttachment(_attachedCustomLabel ?? "Dropped image", AiAttachmentKind.ImagePng, BinaryContent: _attachedImageBytes));
+        }
         return list;
     }
 
@@ -539,6 +545,7 @@ public sealed partial class IslandWindow
         // Carry prior AI answer cleanly as untrusted context so follow-ups stay accurate (AI-7)
         _attachedCustomLabel = "Previous answer";
         _attachedCustomText = _lastAiAnswer;
+        _attachedImageBytes = null;
         _capturedSelection = null;
         _attachedFilePath = null;
         UpdateCommandAttachmentChip();
@@ -549,6 +556,12 @@ public sealed partial class IslandWindow
 
     private void RootCanvas_DragEnter(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
         _services.StateMachine.OnDragEntered();
         e.AcceptedOperation = DataPackageOperation.Copy;
@@ -556,6 +569,12 @@ public sealed partial class IslandWindow
 
     private void RootCanvas_DragOver(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
         if (_services.StateMachine.CurrentState != IslandState.Drop)
         {
@@ -566,6 +585,11 @@ public sealed partial class IslandWindow
 
     private void RootCanvas_DragLeave(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.Handled = true;
+            return;
+        }
         // Fix #3: 80ms debounce prevents child DropZone transitions from collapsing DropView!
         _dragLeaveTimer.Stop();
         _dragLeaveTimer.Start();
@@ -573,13 +597,37 @@ public sealed partial class IslandWindow
 
     private async void RootCanvas_Drop(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
-        // Default drop anywhere on the pill acts as Hold
-        await HandleDropOnTargetAsync(DropTargetKind.Hold, e.DataView);
+        var deferral = e.GetDeferral();
+        try
+        {
+            // Default drop anywhere on the pill acts as Hold
+            await HandleDropOnTargetAsync(DropTargetKind.Hold, e.DataView);
+        }
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Drop", "root_drop_failed", ex);
+            _services.StateMachine.OnDragLeftOrCancelled();
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private void DropZone_DragEnter(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.Handled = true;
@@ -591,6 +639,12 @@ public sealed partial class IslandWindow
 
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.Handled = true;
@@ -598,6 +652,11 @@ public sealed partial class IslandWindow
 
     private void DropZone_DragLeave(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.Handled = true;
+            return;
+        }
         e.Handled = true;
         if (sender is Border b)
         {
@@ -611,6 +670,11 @@ public sealed partial class IslandWindow
 
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
+        if (_isInternalDragActive)
+        {
+            e.Handled = true;
+            return;
+        }
         _dragLeaveTimer.Stop();
         e.Handled = true;
         if (sender is Border b)
@@ -626,7 +690,20 @@ public sealed partial class IslandWindow
             "CopyPath" => DropTargetKind.CopyPath,
             _ => DropTargetKind.Hold
         };
-        await HandleDropOnTargetAsync(kind, e.DataView);
+        var deferral = e.GetDeferral();
+        try
+        {
+            await HandleDropOnTargetAsync(kind, e.DataView);
+        }
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Drop", "zone_drop_failed", ex);
+            _services.StateMachine.OnDragLeftOrCancelled();
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private async Task HandleDropOnTargetAsync(DropTargetKind target, DataPackageView data)
@@ -648,16 +725,26 @@ public sealed partial class IslandWindow
         }
         else if (data.Contains(StandardDataFormats.Bitmap))
         {
-            // FILE-7: virtual image dropped from browser with no disk file -> save copy in SavedCopiesDirectory
+            // FILE-7: virtual image dropped from browser/app -> transcode to valid PNG bytes (handles raw BMP/DIB too)
             try
             {
                 var streamRef = await data.GetBitmapAsync();
-                using var stream = await streamRef.OpenReadAsync();
-                var len = (uint)Math.Min(stream.Size, 20 * 1024 * 1024);
+                using var srcStream = await streamRef.OpenReadAsync();
+                var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(srcStream);
+                using var swBmp = await decoder.GetSoftwareBitmapAsync(
+                    global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                    global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+                using var pngStream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+                var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+                    global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, pngStream);
+                encoder.SetSoftwareBitmap(swBmp);
+                await encoder.FlushAsync();
+                pngStream.Seek(0);
+                var len = (uint)Math.Min(pngStream.Size, 20 * 1024 * 1024);
                 if (len > 0)
                 {
                     virtualImageBytes = new byte[len];
-                    await stream.ReadAsync(virtualImageBytes.AsBuffer(), len, global::Windows.Storage.Streams.InputStreamOptions.None);
+                    await pngStream.ReadAsync(virtualImageBytes.AsBuffer(), len, global::Windows.Storage.Streams.InputStreamOptions.None);
                 }
             }
             catch { }
@@ -691,14 +778,27 @@ public sealed partial class IslandWindow
                 break;
 
             case DropTargetKind.Note:
-                var body = paths.Count > 0 ? string.Join(Environment.NewLine, paths) : (droppedText ?? string.Empty);
-                var noteTitle = paths.Count > 0 ? Path.GetFileName(paths[0]) : "Dropped note";
-                var created = await _services.Notes.CreateNoteAsync(NoteType.Text, noteTitle, body);
-                foreach (var p in paths)
+                if (paths.Count == 0 && virtualImageBytes is { Length: > 0 })
                 {
-                    await _services.NoteRepository.AddAttachmentAsync(new NoteAttachmentRecord(Guid.NewGuid().ToString("N"), created.Id, p, false));
+                    Directory.CreateDirectory(_services.Database.AttachmentsDirectory);
+                    var imgFileName = $"dropped-image-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.png";
+                    var imgPath = Path.Combine(_services.Database.AttachmentsDirectory, imgFileName);
+                    await File.WriteAllBytesAsync(imgPath, virtualImageBytes);
+                    var imgNote = await _services.Notes.CreateNoteAsync(NoteType.Text, "Dropped image", $"![Dropped image]({imgFileName})");
+                    await _services.NoteRepository.AddAttachmentAsync(new NoteAttachmentRecord(Guid.NewGuid().ToString("N"), imgNote.Id, imgPath, true));
+                    summary = "Attached dropped image to note";
                 }
-                summary = $"Attached to note: {noteTitle}";
+                else
+                {
+                    var body = paths.Count > 0 ? string.Join(Environment.NewLine, paths) : (droppedText ?? string.Empty);
+                    var noteTitle = paths.Count > 0 ? Path.GetFileName(paths[0]) : "Dropped note";
+                    var created = await _services.Notes.CreateNoteAsync(NoteType.Text, noteTitle, body);
+                    foreach (var p in paths)
+                    {
+                        await _services.NoteRepository.AddAttachmentAsync(new NoteAttachmentRecord(Guid.NewGuid().ToString("N"), created.Id, p, false));
+                    }
+                    summary = $"Attached to note: {noteTitle}";
+                }
                 break;
 
             case DropTargetKind.AskAi:
@@ -707,8 +807,20 @@ public sealed partial class IslandWindow
                 {
                     AttachFileToCommand(paths[0]);
                 }
+                else if (virtualImageBytes is { Length: > 0 })
+                {
+                    _capturedSelection = null;
+                    _attachedFilePath = null;
+                    _attachedCustomText = null;
+                    _attachedImageBytes = virtualImageBytes;
+                    _attachedCustomLabel = "Dropped image";
+                    OpenCommandPalette();
+                }
                 else if (!string.IsNullOrWhiteSpace(droppedText))
                 {
+                    _capturedSelection = null;
+                    _attachedFilePath = null;
+                    _attachedImageBytes = null;
                     _attachedCustomLabel = "Dropped text";
                     _attachedCustomText = droppedText;
                     OpenCommandPalette();
@@ -741,6 +853,7 @@ public sealed partial class IslandWindow
         _attachedFilePath = path;
         _attachedCustomLabel = null;
         _attachedCustomText = null;
+        _attachedImageBytes = null;
         OpenCommandPalette();
     }
 
@@ -749,77 +862,90 @@ public sealed partial class IslandWindow
     private async void ExecuteSmartCopyAction(SmartCopyAction act, string text)
     {
         DismissCurrentAlert(wasIgnored: false);
-        switch (act.Id)
+        try
         {
-            case "open_url":
-                WindowsShellHelper.OpenSafeUrl(act.Argument);
-                break;
+            switch (act.Id)
+            {
+                case "open_url":
+                    WindowsShellHelper.OpenSafeUrl(act.Argument);
+                    break;
 
-            case "copy_clean_url":
-            case "copy_text":
-            case "copy_table":
-                ClipboardPrivacyReader.TrySetUnicodeText(_interop.Handle, act.Argument);
-                PublishToast("Smart Copy", "Copied to clipboard.");
-                break;
+                case "copy_clean_url":
+                case "copy_text":
+                case "copy_table":
+                    ClipboardPrivacyReader.TrySetUnicodeText(_interop.Handle, act.Argument);
+                    PublishToast("Smart Copy", "Copied to clipboard.");
+                    break;
 
-            case "save_csv":
-                var csvPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    $"table-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
-                await File.WriteAllTextAsync(csvPath, act.Argument, Encoding.UTF8);
-                PublishToast("Smart Copy", $"Saved CSV: {Path.GetFileName(csvPath)}");
-                WindowsShellHelper.RevealInExplorer(csvPath);
-                break;
+                case "save_csv":
+                    var csvPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                        $"table-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+                    await File.WriteAllTextAsync(csvPath, act.Argument, Encoding.UTF8);
+                    PublishToast("Smart Copy", $"Saved CSV: {Path.GetFileName(csvPath)}");
+                    WindowsShellHelper.RevealInExplorer(csvPath);
+                    break;
 
-            case "web_search":
-                WindowsShellHelper.OpenSafeUrl($"https://www.google.com/search?q={Uri.EscapeDataString(act.Argument)}");
-                break;
+                case "web_search":
+                    WindowsShellHelper.OpenSafeUrl($"https://www.google.com/search?q={Uri.EscapeDataString(act.Argument)}");
+                    break;
 
-            case "remind_date":
-                if (DateTimeOffset.TryParse(act.Argument, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dueUtc))
-                {
-                    await _services.Tasks.SaveTaskAsync(new TaskRecord(
-                        Guid.NewGuid().ToString("N"),
-                        $"Reminder: {text}",
-                        dueUtc,
-                        false,
-                        "normal",
-                        null,
-                        null,
-                        DateTimeOffset.UtcNow));
-                    PublishToast("Reminder set", $"Due {dueUtc.ToLocalTime():g}");
-                }
-                break;
+                case "remind_date":
+                    if (DateTimeOffset.TryParse(act.Argument, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dueUtc))
+                    {
+                        await _services.Tasks.SaveTaskAsync(new TaskRecord(
+                            Guid.NewGuid().ToString("N"),
+                            $"Reminder: {text}",
+                            dueUtc,
+                            false,
+                            "normal",
+                            null,
+                            null,
+                            DateTimeOffset.UtcNow));
+                        PublishToast("Reminder set", $"Due {dueUtc.ToLocalTime():g}");
+                    }
+                    break;
 
-            case "summarize_url":
-                _attachedCustomLabel = "Web page URL";
-                _attachedCustomText = act.Argument;
-                OpenCommandPalette($"Summarise {act.Argument}");
-                await RunCommandAiAsync($"Summarise {act.Argument}", "web", useWebSearch: true, thinkHarder: false);
-                break;
+                case "summarize_url":
+                    _capturedSelection = null;
+                    _attachedFilePath = null;
+                    _attachedImageBytes = null;
+                    _attachedCustomLabel = "Web page URL";
+                    _attachedCustomText = act.Argument;
+                    OpenCommandPalette("Summarise this web page");
+                    // Medium #10: Keep untrusted URL strictly inside <content> attachment, never interpolated into query prompt!
+                    await RunCommandAiAsync("Summarise the attached web page URL.", "web", useWebSearch: true, thinkHarder: false);
+                    break;
 
-            case "ai_explain":
-            case "ai_translate":
-            case "ai_summarise":
-            case "ai_rewrite":
-                _capturedSelection = null;
-                _attachedFilePath = null;
-                _attachedCustomLabel = "Copied text";
-                _attachedCustomText = text;
-                OpenCommandPalette();
-                var actionKey = act.Id switch
-                {
-                    "ai_explain" => "explain",
-                    "ai_translate" => "translate",
-                    "ai_summarise" => "summarise",
-                    _ => "rewrite:improve clarity"
-                };
-                await RunCommandAiAsync(string.Empty, actionKey, useWebSearch: false, thinkHarder: false);
-                break;
+                case "ai_explain":
+                case "ai_translate":
+                case "ai_summarise":
+                case "ai_rewrite":
+                    _capturedSelection = null;
+                    _attachedFilePath = null;
+                    _attachedImageBytes = null;
+                    _attachedCustomLabel = "Copied text";
+                    _attachedCustomText = text;
+                    OpenCommandPalette();
+                    var actionKey = act.Id switch
+                    {
+                        "ai_explain" => "explain",
+                        "ai_translate" => "translate",
+                        "ai_summarise" => "summarise",
+                        _ => "rewrite:improve clarity"
+                    };
+                    await RunCommandAiAsync(string.Empty, actionKey, useWebSearch: false, thinkHarder: false);
+                    break;
 
-            case "convert_currency":
-                WindowsShellHelper.OpenSafeUrl($"https://www.google.com/search?q={Uri.EscapeDataString(act.Argument + " currency convert")}");
-                break;
+                case "convert_currency":
+                    WindowsShellHelper.OpenSafeUrl($"https://www.google.com/search?q={Uri.EscapeDataString(act.Argument + " currency convert")}");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _services.Logger.Error("SmartCopy", "action_failed", ex);
+            PublishToast("Smart Copy", "Could not complete that action.");
         }
     }
 
@@ -884,9 +1010,19 @@ public sealed partial class IslandWindow
             }
 
             PublishToast("Screenshot", "Analyzing capture with AI…");
+            var prevToolCts = _toolAiCts;
+            _toolAiCts = null;
+            if (prevToolCts is not null)
+            {
+                try { prevToolCts.Cancel(); } catch (ObjectDisposedException) { }
+                prevToolCts.Dispose();
+            }
+            var toolCts = new CancellationTokenSource();
+            _toolAiCts = toolCts;
+
             try
             {
-                var result = await _services.Ai.AnalyzeScreenshotAsync(png);
+                var result = await _services.Ai.AnalyzeScreenshotAsync(png, ct: toolCts.Token);
                 _lastScreenshotResult = result;
                 DispatcherQueue.TryEnqueue(() =>
                 {
@@ -915,9 +1051,17 @@ public sealed partial class IslandWindow
             var csvBtn = new Button { Content = "Save CSV", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
             csvBtn.Click += async (_, _) =>
             {
-                var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"capture-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
-                await File.WriteAllTextAsync(path, res.CsvData, Encoding.UTF8);
-                WindowsShellHelper.RevealInExplorer(path);
+                try
+                {
+                    var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"capture-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+                    await File.WriteAllTextAsync(path, res.CsvData, Encoding.UTF8);
+                    WindowsShellHelper.RevealInExplorer(path);
+                }
+                catch (Exception ex)
+                {
+                    _services.Logger.Error("Screenshot", "csv_save_failed", ex);
+                    PublishToast("Screenshot", "Could not save CSV file.");
+                }
             };
             var copyCsv = new Button { Content = "Copy table", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
             copyCsv.Click += (_, _) => ClipboardPrivacyReader.TrySetUnicodeText(_interop.Handle, res.CsvData);
@@ -930,10 +1074,19 @@ public sealed partial class IslandWindow
             var icsBtn = new Button { Content = "Open .ics calendar", Style = (Style)Application.Current.Resources["PillActionButtonStyle"] };
             icsBtn.Click += async (_, _) =>
             {
-                var ics = AiService.BuildIcsCalendar(res);
-                var path = Path.Combine(Path.GetTempPath(), $"island-event-{Guid.NewGuid():N}.ics");
-                await File.WriteAllTextAsync(path, ics, Encoding.UTF8);
-                WindowsShellHelper.OpenFileOrFolder(path);
+                try
+                {
+                    var ics = AiService.BuildIcsCalendar(res);
+                    Directory.CreateDirectory(_services.Database.TempExportsDirectory);
+                    var path = Path.Combine(_services.Database.TempExportsDirectory, $"island-event-{Guid.NewGuid():N}.ics");
+                    await File.WriteAllTextAsync(path, ics, Encoding.UTF8);
+                    WindowsShellHelper.OpenFileOrFolder(path);
+                }
+                catch (Exception ex)
+                {
+                    _services.Logger.Error("Screenshot", "ics_save_failed", ex);
+                    PublishToast("Screenshot", "Could not open calendar event.");
+                }
             };
             ScreenshotActionsPanel.Children.Add(icsBtn);
         }

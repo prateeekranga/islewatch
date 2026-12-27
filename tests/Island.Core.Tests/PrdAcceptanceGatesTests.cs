@@ -317,4 +317,50 @@ public sealed class PrdAcceptanceGatesTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void WatchThis_VisualOnlyProgressBar_Reaches100PercentAndFinishes_AndRecoversFromStuck()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero);
+        var cfg = new Island.Core.Watch.WatchConfig("w-vis", "Installer", Island.Core.Watch.WatchMode.Progress, StuckThreshold: TimeSpan.FromSeconds(30));
+        var eval = new Island.Core.Watch.WatchSessionEvaluator(cfg, t0);
+
+        static Island.Core.Watch.GrayscaleFrame MakeBar(double fillFraction, DateTimeOffset at)
+        {
+            const int w = 60, h = 10;
+            var px = new byte[w * h];
+            int filledCols = (int)Math.Round(w * fillFraction);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    px[(y * w) + x] = x < filledCols ? (byte)210 : (byte)30;
+                }
+            }
+            return new Island.Core.Watch.GrayscaleFrame(w, h, px, at);
+        }
+
+        // Advance from 55% -> stuck -> resume to 90% -> uniformly filled 100% (x2 consecutive readings)
+        var r1 = eval.EvaluateFrame(MakeBar(0.55, t0.AddSeconds(1)), ocrText: null);
+        Assert.Equal(Island.Core.Watch.WatchState.Watching, r1.State);
+        Assert.InRange(r1.ProgressPercent ?? 0, 50, 60);
+
+        var rStuck = eval.EvaluateFrame(MakeBar(0.55, t0.AddSeconds(40)), ocrText: null);
+        Assert.Equal(Island.Core.Watch.WatchState.StuckAlert, rStuck.State);
+        Assert.Equal(Island.Core.Watch.WatchState.StuckAlert, eval.CurrentState);
+
+        // Progress resumes: CurrentState must recover back to Watching
+        var rResume = eval.EvaluateFrame(MakeBar(0.90, t0.AddSeconds(42)), ocrText: null);
+        Assert.Equal(Island.Core.Watch.WatchState.Watching, rResume.State);
+        Assert.Equal(Island.Core.Watch.WatchState.Watching, eval.CurrentState);
+
+        // Bar becomes uniformly filled (100%): 1st reading holds, 2nd consecutive reading finishes!
+        var rFull1 = eval.EvaluateFrame(MakeBar(1.0, t0.AddSeconds(44)), ocrText: null);
+        Assert.Equal(100.0, rFull1.ProgressPercent);
+        Assert.Equal(Island.Core.Watch.WatchState.Watching, rFull1.State);
+
+        var rFull2 = eval.EvaluateFrame(MakeBar(1.0, t0.AddSeconds(45)), ocrText: null);
+        Assert.Equal(Island.Core.Watch.WatchState.Finished, rFull2.State);
+        Assert.True(rFull2.TriggerAlert);
+    }
 }

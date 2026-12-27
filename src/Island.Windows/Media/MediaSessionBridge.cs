@@ -38,6 +38,7 @@ public sealed class MediaSessionBridge : IDisposable
     private string? _cachedArtTrackKey;
     private byte[]? _cachedThumbnailBytes;
     private RgbColor _cachedAccentColor = DesignTokens.AccentDefault;
+    private IReadOnlyList<(string SessionId, string DisplayName, bool IsCurrent)> _cachedSessions = [];
     private CancellationTokenSource? _debounceCts;
     private bool _pendingTrackChange;
     private bool _disposed;
@@ -57,22 +58,8 @@ public sealed class MediaSessionBridge : IDisposable
         await RefreshAsync(raiseTrackChange: false).ConfigureAwait(false);
     }
 
-    public IReadOnlyList<(string SessionId, string DisplayName, bool IsCurrent)> ListSessions()
-    {
-        if (_manager is null) return [];
-        try
-        {
-            var currentId = _currentSession?.SourceAppUserModelId;
-            return _manager.GetSessions()
-                .Select(s => (s.SourceAppUserModelId, FriendlyAppName(s.SourceAppUserModelId),
-                    string.Equals(s.SourceAppUserModelId, currentId, StringComparison.OrdinalIgnoreCase)))
-                .ToList();
-        }
-        catch (COMException)
-        {
-            return [];
-        }
-    }
+    public IReadOnlyList<(string SessionId, string DisplayName, bool IsCurrent)> ListSessions() =>
+        Volatile.Read(ref _cachedSessions);
 
     public async Task SelectSessionAsync(string sessionId)
     {
@@ -115,8 +102,14 @@ public sealed class MediaSessionBridge : IDisposable
     {
         try
         {
-            if (_currentSession is not null)
-                await _currentSession.TryChangePlaybackPositionAsync(position.Ticks);
+            var snap = LatestSnapshot;
+            var session = _currentSession;
+            if (session is null || snap is null || !snap.CanSeek || snap.IsLiveStream) return;
+            var timeline = session.GetTimelineProperties();
+            var duration = timeline.EndTime - timeline.StartTime;
+            if (duration <= TimeSpan.Zero) return;
+            var clamped = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, duration.Ticks));
+            await session.TryChangePlaybackPositionAsync((timeline.StartTime + clamped).Ticks);
         }
         catch (COMException) { }
     }
@@ -196,14 +189,15 @@ public sealed class MediaSessionBridge : IDisposable
 
     private void ScheduleRefresh(bool raiseTrackChange)
     {
+        CancellationTokenSource cts;
         CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return;
             // Accumulate track-change intent so rapid PlaybackInfo/Timeline bursts never swallow MED-5
             _pendingTrackChange |= raiseTrackChange;
-            _debounceCts?.Cancel();
-            var cts = new CancellationTokenSource();
+            try { _debounceCts?.Cancel(); } catch (ObjectDisposedException) { }
+            cts = new CancellationTokenSource();
             _debounceCts = cts;
             token = cts.Token;
         }
@@ -223,27 +217,46 @@ public sealed class MediaSessionBridge : IDisposable
                 await RefreshAsync(notifyTrack).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
-        }, token);
+            finally
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_debounceCts, cts)) _debounceCts = null;
+                }
+                cts.Dispose();
+            }
+        });
     }
 
     private async Task RefreshAsync(bool raiseTrackChange)
     {
-        if (!await _refreshLock.WaitAsync(0).ConfigureAwait(false))
+        if (_disposed) return;
+        try
         {
-            await _refreshLock.WaitAsync().ConfigureAwait(false);
+            if (!await _refreshLock.WaitAsync(0).ConfigureAwait(false))
+            {
+                await _refreshLock.WaitAsync().ConfigureAwait(false);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
         }
         try
         {
+            if (_disposed) return;
             await RefreshCoreAsync(raiseTrackChange).ConfigureAwait(false);
         }
         finally
         {
-            _refreshLock.Release();
+            try { _refreshLock.Release(); } catch (ObjectDisposedException) { }
         }
     }
 
     private async Task RefreshCoreAsync(bool raiseTrackChange)
     {
+        RefreshCachedSessionsOffUiThread();
+
         var session = _currentSession;
         if (session is null)
         {
@@ -397,12 +410,34 @@ public sealed class MediaSessionBridge : IDisposable
         return dot >= 0 && dot + 1 < head.Length ? head[(dot + 1)..] : head;
     }
 
+    private void RefreshCachedSessionsOffUiThread()
+    {
+        if (_manager is null)
+        {
+            Volatile.Write(ref _cachedSessions, []);
+            return;
+        }
+        try
+        {
+            var currentId = _currentSession?.SourceAppUserModelId;
+            var list = _manager.GetSessions()
+                .Select(s => (s.SourceAppUserModelId, FriendlyAppName(s.SourceAppUserModelId),
+                    string.Equals(s.SourceAppUserModelId, currentId, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            Volatile.Write(ref _cachedSessions, list);
+        }
+        catch (COMException)
+        {
+            Volatile.Write(ref _cachedSessions, []);
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
         {
             _disposed = true;
-            _debounceCts?.Cancel();
+            try { _debounceCts?.Cancel(); } catch (ObjectDisposedException) { }
         }
         AttachSession(null);
         if (_manager is not null)
@@ -410,6 +445,11 @@ public sealed class MediaSessionBridge : IDisposable
             _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
             _manager.SessionsChanged -= OnSessionsChanged;
         }
-        _refreshLock.Dispose();
+        // Wait briefly for any in-flight refresh before disposing semaphore
+        if (_refreshLock.Wait(200))
+        {
+            _refreshLock.Release();
+            _refreshLock.Dispose();
+        }
     }
 }

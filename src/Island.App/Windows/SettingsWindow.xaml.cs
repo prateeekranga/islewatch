@@ -52,11 +52,14 @@ public sealed partial class SettingsWindow : Window
         WatchBringFrontToggle.IsOn = await _services.Settings.GetBoolAsync("watch.open_window", false);
         ShelfClearDaysBox.Value = await _services.Settings.GetIntAsync("shelf.clear_days", 7);
 
-        long savedBytes = ComputeDirectorySizeBytes(_services.Database.SavedCopiesDirectory);
+        long savedBytes = await Task.Run(() => ComputeDirectorySizeBytes(_services.Database.SavedCopiesDirectory));
         SavedCopiesPathText.Text = $"Saved copies folder: {_services.Database.SavedCopiesDirectory} ({savedBytes / 1024.0:F1} KB)";
 
         var monMode = await _services.Settings.GetAsync("general.monitor_mode") ?? "Primary";
+        var savedFixedMon = await _services.Settings.GetAsync("general.fixed_monitor");
+        PopulateFixedMonitors(savedFixedMon);
         MonitorModeCombo.SelectedIndex = monMode switch { "FollowMouse" => 1, "Fixed" => 2, _ => 0 };
+        FixedMonitorCombo.Visibility = monMode == "Fixed" ? Visibility.Visible : Visibility.Collapsed;
 
         SettingsNotifStatusText.Text = $"Current Windows access: {_services.Messages.AccessState}";
 
@@ -136,6 +139,7 @@ public sealed partial class SettingsWindow : Window
                 status.Text = reg.Succeeded ? "Active" : (reg.ConflictMessage ?? "Conflict");
                 if (reg.Succeeded)
                 {
+                    _island.UpdateHotkeyResult(reg);
                     await _services.Settings.SetAsync($"shortcut.{binding.ActionName}", updated.DisplayText);
                 }
             };
@@ -274,11 +278,47 @@ public sealed partial class SettingsWindow : Window
         StartupStatusText.Text = msg;
     }
 
+    private void PopulateFixedMonitors(string? savedDeviceName)
+    {
+        FixedMonitorCombo.Items.Clear();
+        var monitors = MonitorService.GetMonitors();
+        int selectedIdx = 0;
+        for (int i = 0; i < monitors.Count; i++)
+        {
+            var m = monitors[i];
+            var label = $"Monitor {i + 1} ({m.WidthPx}×{m.HeightPx}){(m.IsPrimary ? " — Main" : "")}";
+            FixedMonitorCombo.Items.Add(new ComboBoxItem { Content = label, Tag = m.DeviceName });
+            if (!string.IsNullOrWhiteSpace(savedDeviceName) &&
+                string.Equals(m.DeviceName, savedDeviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedIdx = i;
+            }
+        }
+        if (FixedMonitorCombo.Items.Count > 0)
+        {
+            FixedMonitorCombo.SelectedIndex = selectedIdx;
+        }
+    }
+
     private async void MonitorModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || MonitorModeCombo.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+        FixedMonitorCombo.Visibility = mode == "Fixed" ? Visibility.Visible : Visibility.Collapsed;
+        var fixedDev = (FixedMonitorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
         await _services.Settings.SetAsync("general.monitor_mode", mode);
-        _island.ApplyDisplayPreferences(mode, null, HideFullScreenToggle.IsOn);
+        if (mode == "Fixed" && !string.IsNullOrWhiteSpace(fixedDev))
+        {
+            await _services.Settings.SetAsync("general.fixed_monitor", fixedDev);
+        }
+        _island.ApplyDisplayPreferences(mode, fixedDev, HideFullScreenToggle.IsOn);
+    }
+
+    private async void FixedMonitorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || FixedMonitorCombo.SelectedItem is not ComboBoxItem { Tag: string dev }) return;
+        await _services.Settings.SetAsync("general.fixed_monitor", dev);
+        var modeTag = (MonitorModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Primary";
+        _island.ApplyDisplayPreferences(modeTag, dev, HideFullScreenToggle.IsOn);
     }
 
     private async void HideFullScreenToggle_Toggled(object sender, RoutedEventArgs e)
@@ -286,7 +326,8 @@ public sealed partial class SettingsWindow : Window
         if (_loading) return;
         await _services.Settings.SetAsync("general.hide_fullscreen", HideFullScreenToggle.IsOn.ToString());
         var modeTag = (MonitorModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Primary";
-        _island.ApplyDisplayPreferences(modeTag, null, HideFullScreenToggle.IsOn);
+        var fixedDev = (FixedMonitorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        _island.ApplyDisplayPreferences(modeTag, fixedDev, HideFullScreenToggle.IsOn);
     }
 
     private async void SongAlertsToggle_Toggled(object sender, RoutedEventArgs e)
@@ -353,10 +394,18 @@ public sealed partial class SettingsWindow : Window
 
     private async void ExportAllNotes_Click(object sender, RoutedEventArgs e)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-{DateTime.Now:yyyyMMdd}");
-        int count = await _services.Notes.ExportAllNotesAsync(dir);
-        _island.PublishToast("Notes Exported", $"Exported {count} notes.");
-        WindowsShellHelper.OpenFileOrFolder(dir);
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-{DateTime.Now:yyyyMMdd}");
+            int count = await _services.Notes.ExportAllNotesAsync(dir);
+            _island.PublishToast("Notes Exported", $"Exported {count} notes.");
+            WindowsShellHelper.OpenFileOrFolder(dir);
+        }
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Settings", "export_notes_failed", ex);
+            _island.PublishToast("Notes", "Could not export notes.");
+        }
     }
 
     private async void SaveAndTestKey_Click(object sender, RoutedEventArgs e)
@@ -411,22 +460,30 @@ public sealed partial class SettingsWindow : Window
         var result = await dialog.ShowAsync();
         if (result == ContentDialogResult.None) return;
 
-        if (result == ContentDialogResult.Primary)
+        try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-Backup-{DateTime.Now:yyyyMMdd-HHmmss}");
-            await _services.Notes.ExportAllNotesAsync(dir);
+            if (result == ContentDialogResult.Primary)
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-Backup-{DateTime.Now:yyyyMMdd-HHmmss}");
+                await _services.Notes.ExportAllNotesAsync(dir);
+            }
+
+            // High #10: Close pinned windows, stop watches, erase off UI thread, and re-seed templates
+            _island.ResetTransientUiAfterErase();
+            _services.Watch.CancelAll();
+            _services.SmartCopy.StopCollectMode();
+            _services.EventQueue.ClearAll();
+
+            await Task.Run(() => _services.DataEraser.DeleteEverything(_services.LogsDirectory));
+            _services.RefreshApiKeyPresence();
+            await _services.Database.InitializeAsync();
+            await _services.Notes.InitializeAsync();
+            PrivacyActionStatusText.Text = "All local IslandApp data and API keys have been deleted.";
         }
-
-        // High #10: Close pinned windows, stop watches, erase off UI thread, and re-seed templates
-        _island.ResetTransientUiAfterErase();
-        _services.Watch.CancelAll();
-        _services.SmartCopy.StopCollectMode();
-        _services.EventQueue.ClearAll();
-
-        await Task.Run(() => _services.DataEraser.DeleteEverything(_services.LogsDirectory));
-        _services.RefreshApiKeyPresence();
-        await _services.Database.InitializeAsync();
-        await _services.Notes.InitializeAsync();
-        PrivacyActionStatusText.Text = "All local IslandApp data and API keys have been deleted.";
+        catch (Exception ex)
+        {
+            _services.Logger.Error("Settings", "delete_everything_failed", ex);
+            PrivacyActionStatusText.Text = "Could not delete all data. Close any open exported files and try again.";
+        }
     }
 }
