@@ -104,6 +104,75 @@ public sealed class GlobalHotkeyManager : IDisposable
             $"Shortcut {binding.DisplayText} for {binding.ActionName} is already used by another app. Choose another in Settings.");
     }
 
+    public HotkeyRegistrationResult RegisterWithFallbacks(HotkeyBinding primary, IEnumerable<HotkeyBinding> fallbacks)
+    {
+        var primaryResult = Register(primary);
+        if (primaryResult.Succeeded)
+        {
+            return primaryResult;
+        }
+
+        foreach (var fb in fallbacks)
+        {
+            if (_registered.Values.Any(existing => existing.Modifiers == fb.Modifiers && existing.VirtualKey == fb.VirtualKey))
+            {
+                continue;
+            }
+
+            var fallbackResult = Register(fb);
+            if (fallbackResult.Succeeded)
+            {
+                return new HotkeyRegistrationResult(
+                    fb,
+                    true,
+                    $"{primary.DisplayText} is used by another app — active as {fb.DisplayText}.");
+            }
+        }
+
+        return primaryResult;
+    }
+
+    public static IReadOnlyList<HotkeyBinding> CreateFallbackCandidates(HotkeyBinding binding)
+    {
+        var key = ExtractKeyLabel(binding.DisplayText);
+        if (binding.ActionName == "OpenCommand")
+        {
+            return
+            [
+                binding with { Modifiers = ModControl | ModAlt, VirtualKey = VkSpace, DisplayText = "Ctrl+Alt+Space" },
+                binding with { Modifiers = ModAlt | ModShift, VirtualKey = VkSpace, DisplayText = "Alt+Shift+Space" },
+                binding with { Modifiers = ModControl | ModShift, VirtualKey = VkSpace, DisplayText = "Ctrl+Shift+Space" },
+                binding with { Modifiers = ModControl | ModAlt, VirtualKey = 'K', DisplayText = "Ctrl+Alt+K" }
+            ];
+        }
+
+        if (binding.ActionName == "ActOnSelection")
+        {
+            return
+            [
+                binding with { Modifiers = ModControl | ModAlt, VirtualKey = 'A', DisplayText = "Ctrl+Alt+A" },
+                binding with { Modifiers = ModControl | ModShift, VirtualKey = 'A', DisplayText = "Ctrl+Shift+A" }
+            ];
+        }
+
+        if (binding.Modifiers == (ModAlt | ModShift))
+        {
+            return
+            [
+                binding with { Modifiers = ModControl | ModAlt, DisplayText = $"Ctrl+Alt+{key}" },
+                binding with { Modifiers = ModControl | ModShift, DisplayText = $"Ctrl+Shift+{key}" }
+            ];
+        }
+
+        return [];
+    }
+
+    private static string ExtractKeyLabel(string displayText)
+    {
+        var idx = displayText.LastIndexOf('+');
+        return idx >= 0 && idx + 1 < displayText.Length ? displayText[(idx + 1)..] : displayText;
+    }
+
     public IReadOnlyList<HotkeyRegistrationResult> RegisterAll(IEnumerable<HotkeyBinding> bindings) =>
         bindings.Select(Register).ToList();
 

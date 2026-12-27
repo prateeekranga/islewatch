@@ -68,12 +68,22 @@ public partial class App : Application
 
     public async Task ShutdownGracefullyAsync()
     {
-        _islandWindow?.PrepareForShutdown();
-        if (_services is not null)
+        try
         {
-            await _services.DisposeAsync();
+            _islandWindow?.PrepareForShutdown();
+            try { _islandWindow?.Close(); } catch { }
+
+            if (_services is not null)
+            {
+                var disposeTask = _services.DisposeAsync().AsTask();
+                await Task.WhenAny(disposeTask, Task.Delay(800));
+            }
+            _singleInstance?.Dispose();
         }
-        _singleInstance?.Dispose();
-        Exit();
+        finally
+        {
+            Exit();
+            Environment.Exit(0);
+        }
     }
 }

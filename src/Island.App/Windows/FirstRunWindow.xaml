@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Welcome to IslandApp">
 
-    <Grid Background="#FF0D0D11" Padding="28">
+    <Grid RequestedTheme="Dark" Background="#FF0D0D11" Padding="28">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

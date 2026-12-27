@@ -321,7 +321,7 @@ public sealed partial class IslandWindow : Window
 
         bool preferCtrlAlt = GlobalHotkeyManager.HasMultipleKeyboardLayouts();
         var defaults = GlobalHotkeyManager.CreateDefaultBindings(preferCtrlAlt);
-        var resolved = new List<HotkeyBinding>();
+        var resolved = new List<(HotkeyBinding Binding, bool IsCustom)>();
 
         foreach (var def in defaults)
         {
@@ -330,17 +330,38 @@ public sealed partial class IslandWindow : Window
                 GlobalHotkeyManager.TryParseShortcut(custom, def.Id, def.ActionName, out var parsed) &&
                 parsed is not null)
             {
-                resolved.Add(parsed);
+                resolved.Add((parsed, true));
             }
             else
             {
-                resolved.Add(def);
+                resolved.Add((def, false));
             }
         }
 
         DispatcherQueue.TryEnqueue(() =>
         {
-            LastHotkeyResults = _hotkeys.RegisterAll(resolved);
+            var results = new List<HotkeyRegistrationResult>(resolved.Count);
+            foreach (var (binding, isCustom) in resolved)
+            {
+                var fallbacks = isCustom ? [] : GlobalHotkeyManager.CreateFallbackCandidates(binding);
+                var r = _hotkeys.RegisterWithFallbacks(binding, fallbacks);
+                results.Add(r);
+                if (!r.Succeeded)
+                {
+                    _services.Logger.Warn("Hotkeys", $"conflict:{r.Binding.ActionName}:{r.Binding.DisplayText}");
+                }
+                else if (!string.IsNullOrEmpty(r.ConflictMessage))
+                {
+                    _services.Logger.Info("Hotkeys", $"fallback:{r.Binding.ActionName}:{r.Binding.DisplayText}");
+                }
+            }
+            LastHotkeyResults = results;
+            var mainBinding = results.FirstOrDefault(x => x.Binding.ActionName == "OpenCommand")?.Binding.DisplayText;
+            if (!string.IsNullOrEmpty(mainBinding))
+            {
+                TrayIcon.ToolTipText = $"IslandApp — {mainBinding}";
+                TrayOpenCommandItem.Text = $"Open Command ({mainBinding})";
+            }
             PositionOnTargetMonitor();
         });
 
@@ -429,33 +450,32 @@ public sealed partial class IslandWindow : Window
 
     private void OnGlobalHotkeyPressed(HotkeyBinding binding)
     {
-        DispatcherQueue.TryEnqueue(async () =>
+        // Execute synchronous activation handlers directly inside WM_HOTKEY on the UI thread so Windows
+        // grants SetForegroundWindow permission reliably without foreground-lock rejection.
+        switch (binding.ActionName)
         {
-            switch (binding.ActionName)
-            {
-                case "OpenCommand":
-                    OpenCommandPalette();
-                    break;
-                case "ActOnSelection":
-                    await OpenCommandWithSelectionAsync();
-                    break;
-                case "WatchThis":
-                    LaunchWatchThisSelection();
-                    break;
-                case "ScreenshotTool":
-                    LaunchScreenshotSelection();
-                    break;
-                case "NewStickyNote":
-                    await OpenNewStickyNoteAsync();
-                    break;
-                case "SaveSelectionAsNote":
-                    await SaveCurrentSelectionAsSourceNoteAsync();
-                    break;
-                case "TogglePinnedNotes":
-                    ToggleAllPinnedNotesVisibility();
-                    break;
-            }
-        });
+            case "OpenCommand":
+                OpenCommandPalette();
+                break;
+            case "WatchThis":
+                LaunchWatchThisSelection();
+                break;
+            case "ScreenshotTool":
+                LaunchScreenshotSelection();
+                break;
+            case "TogglePinnedNotes":
+                ToggleAllPinnedNotesVisibility();
+                break;
+            case "ActOnSelection":
+                _ = OpenCommandWithSelectionAsync();
+                break;
+            case "NewStickyNote":
+                _ = OpenNewStickyNoteAsync();
+                break;
+            case "SaveSelectionAsNote":
+                _ = SaveCurrentSelectionAsSourceNoteAsync();
+                break;
+        }
     }
 
     private void ApplyStateTransition(StateTransition transition)
@@ -503,6 +523,7 @@ public sealed partial class IslandWindow : Window
             if (transition.To == IslandState.Command)
             {
                 _interop.ActivateAndCapturePreviousFocus();
+                Activate();
             }
             else if (transition.From == IslandState.Command)
             {
@@ -541,6 +562,13 @@ public sealed partial class IslandWindow : Window
             {
                 CommandInputBox.Focus(FocusState.Programmatic);
                 CommandInputBox.SelectAll();
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (_services.StateMachine.CurrentState == IslandState.Command)
+                    {
+                        CommandInputBox.Focus(FocusState.Programmatic);
+                    }
+                });
             }
             else if (transition.To == IslandState.Panel)
             {
@@ -898,6 +926,12 @@ public sealed partial class IslandWindow : Window
         }
 
         if (!_hideInFullScreen) return;
+        // Never yank an explicitly-invoked Command or focused Panel away mid-interaction (SHL-6)
+        if (state == IslandState.Command || (state == IslandState.Panel && _services.StateMachine.PanelFocusedByClick))
+        {
+            return;
+        }
+
         var monitor = MonitorService.ResolveTargetMonitor(_monitorMode, _fixedMonitorName);
         bool fullScreen = FullScreenDetector.ShouldHideForFullScreen(_interop.Handle, monitor);
         _services.StateMachine.SetFullScreenHidden(fullScreen);

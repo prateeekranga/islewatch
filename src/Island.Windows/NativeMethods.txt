@@ -4,6 +4,7 @@ CreateRectRgn
 DeleteObject
 GetWindowLongPtr
 SetWindowLongPtr
+SetLayeredWindowAttributes
 SetWindowPos
 ShowWindow
 GetForegroundWindow
@@ -12,6 +13,7 @@ BringWindowToTop
 IsWindow
 IsWindowVisible
 IsIconic
+IsZoomed
 GetWindowText
 GetWindowTextLength
 GetClassName

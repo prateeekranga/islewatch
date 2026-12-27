@@ -8,17 +8,23 @@ using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
 using WinUIEx;
+using WinUIEx.Messaging;
 
 namespace Island.App.Windows;
 
 /// <summary>
-/// Dimmed full-screen area-selection overlay for Watch This (PRD §6.6) and Screenshot to Something Useful (PRD §6.8).
+/// Hardware-translucent full-screen area-selection overlay for Watch This (PRD §6.6) and Screenshot (PRD §6.8).
+/// Catches Escape at both Win32 WM_KEYDOWN and XAML levels, plus right-click to cancel.
 /// </summary>
 public sealed partial class RegionSelectorWindow : Window
 {
+    private const nuint VkEscape = 0x1B;
+
     private readonly Func<RectInt32, Task> _onSelected;
     private readonly MonitorBounds _monitor;
+    private readonly WindowMessageMonitor _msgMonitor;
     private bool _dragging;
+    private bool _closed;
     private Point _startDip;
 
     public RegionSelectorWindow(string instruction, Func<RectInt32, Task> onSelected)
@@ -38,6 +44,19 @@ public sealed partial class RegionSelectorWindow : Window
 
         _monitor = MonitorService.ResolveTargetMonitor(MonitorSelectionMode.FollowMouse);
         AppWindow.MoveAndResize(new RectInt32(_monitor.LeftPx, _monitor.TopPx, _monitor.WidthPx, _monitor.HeightPx));
+
+        var hwnd = this.GetWindowHandle();
+        OverlayWindowInterop.ConfigureAsDimmedOverlay(hwnd, alpha: 115);
+
+        _msgMonitor = new WindowMessageMonitor(this);
+        _msgMonitor.WindowMessageReceived += OnWindowMessage;
+
+        Activated += (_, _) => SelectorGrid.Focus(FocusState.Programmatic);
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _msgMonitor.Dispose();
+        };
     }
 
     public RegionSelectorWindow(string instruction, Action<RectInt32> onSelected)
@@ -45,10 +64,36 @@ public sealed partial class RegionSelectorWindow : Window
     {
     }
 
+    private void OnWindowMessage(object? sender, WindowMessageEventArgs e)
+    {
+        if (e.Message.MessageId == OverlayWindowInterop.WmKeyDown && e.Message.WParam == VkEscape)
+        {
+            e.Handled = true;
+            CancelAndClose();
+        }
+    }
+
+    private void CancelAndClose()
+    {
+        if (_closed) return;
+        _closed = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try { AppWindow.Hide(); Close(); } catch { }
+        });
+    }
+
     private void SelectorGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        var pt = e.GetCurrentPoint(SelectorGrid);
+        if (pt.Properties.IsRightButtonPressed)
+        {
+            CancelAndClose();
+            return;
+        }
+
         _dragging = true;
-        _startDip = e.GetCurrentPoint(SelectorGrid).Position;
+        _startDip = pt.Position;
         SelectorGrid.CapturePointer(e.Pointer);
         SelectionRect.Visibility = Visibility.Visible;
         UpdateSelectionVisual(_startDip, _startDip);
@@ -81,6 +126,7 @@ public sealed partial class RegionSelectorWindow : Window
         int height = (int)Math.Round(Math.Abs(endDip.Y - _startDip.Y) * scale);
 
         // Fix #2: Hide & close BEFORE capturing so DWM removes the dimmed overlay (2-3 VSync frames)
+        _closed = true;
         AppWindow.Hide();
         Close();
 
@@ -95,10 +141,19 @@ public sealed partial class RegionSelectorWindow : Window
         }
     }
 
+    private void SelectorGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CancelAndClose();
+        }
+    }
+
     private void Escape_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        Close();
+        CancelAndClose();
     }
 
     private void UpdateSelectionVisual(Point a, Point b)

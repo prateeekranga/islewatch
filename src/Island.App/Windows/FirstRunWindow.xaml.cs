@@ -23,7 +23,12 @@ public sealed partial class FirstRunWindow : Window
         _services = services;
         _island = island;
         InitializeComponent();
-        AppWindow.Resize(new SizeInt32(560, 420));
+        var mon = MonitorService.ResolveTargetMonitor(MonitorSelectionMode.Primary);
+        int wPx = (int)Math.Round(620 * mon.DpiScale);
+        int hPx = (int)Math.Round(450 * mon.DpiScale);
+        int xPx = mon.WorkLeftPx + Math.Max(0, (mon.WorkWidthPx - wPx) / 2);
+        int yPx = mon.WorkTopPx + Math.Max(0, (mon.WorkHeightPx - hPx) / 2);
+        AppWindow.MoveAndResize(new RectInt32(xPx, yPx, wPx, hPx));
         Closed += (_, _) => _demoBarTimer?.Stop(); // Medium #14: never leak timer if closed via title-bar X
         RenderStep();
     }
@@ -48,11 +53,15 @@ public sealed partial class FirstRunWindow : Window
 
             case 1:
                 bool multiLayout = GlobalHotkeyManager.HasMultipleKeyboardLayouts();
+                var mainRes = _island.LastHotkeyResults.FirstOrDefault(r => r.Binding.ActionName == "OpenCommand");
+                var activeMain = mainRes?.Binding.DisplayText ?? "Alt+Space";
                 HeadlineText.Text = "Choose your main shortcut";
-                DescriptionText.Text = multiLayout
-                    ? "Multiple keyboard layouts detected — Ctrl+Alt shortcuts are configured by default to avoid switching input languages."
-                    : "Press Alt+Space anytime to search apps, files, notes, math, or ask AI.";
-                var testCmd = new Button { Content = "Test opening Command now" };
+                DescriptionText.Text = !string.IsNullOrEmpty(mainRes?.ConflictMessage)
+                    ? $"{mainRes.ConflictMessage} You can change any shortcut in Settings."
+                    : multiLayout
+                        ? "Multiple keyboard layouts detected — Ctrl+Alt shortcuts are configured by default to avoid switching input languages."
+                        : $"Press {activeMain} anytime to search apps, files, notes, math, or ask AI.";
+                var testCmd = new Button { Content = $"Test opening Command ({activeMain})" };
                 testCmd.Click += (_, _) => _island.OpenCommandPalette();
                 StepInteractivePanel.Children.Add(testCmd);
                 break;

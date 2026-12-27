@@ -41,6 +41,16 @@ public static class FullScreenDetector
             return false;
         }
 
+        // Standard maximized desktop windows (with both title-bar caption & resizable frame)
+        // are NOT borderless full-screen, even if the Windows taskbar is set to auto-hide.
+        const long wsCaption = 0x00C00000;
+        const long wsThickFrame = 0x00040000;
+        long style = PInvoke.GetWindowLongPtr(fg, global::Windows.Win32.UI.WindowsAndMessaging.WINDOW_LONG_PTR_INDEX.GWL_STYLE).ToInt64();
+        if (PInvoke.IsZoomed(fg) && (style & wsCaption) == wsCaption && (style & wsThickFrame) == wsThickFrame)
+        {
+            return false;
+        }
+
         RECT bounds;
         var hr = PInvoke.DwmGetWindowAttribute(fg, DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, (uint)sizeof(RECT));
         if (hr.Failed && !PInvoke.GetWindowRect(fg, out bounds))

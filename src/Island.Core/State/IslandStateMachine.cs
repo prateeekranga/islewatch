@@ -430,12 +430,12 @@ public sealed class IslandStateMachine
         return false;
     }
 
-    public bool OpenPanel()
+    public bool OpenPanel(bool allowFromHidden = false)
     {
         StateTransition? transition = null;
         lock (_gate)
         {
-            if (_state != IslandState.Hidden)
+            if (_state != IslandState.Hidden || allowFromHidden)
             {
                 transition = MoveToLocked(IslandState.Panel, "open_panel");
             }

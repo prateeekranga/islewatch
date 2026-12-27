@@ -21,7 +21,12 @@ public sealed partial class SettingsWindow : Window
         _services = services;
         _island = island;
         InitializeComponent();
-        AppWindow.Resize(new SizeInt32(780, 560));
+        var mon = MonitorService.ResolveTargetMonitor(MonitorSelectionMode.Primary);
+        int wPx = (int)Math.Round(820 * mon.DpiScale);
+        int hPx = (int)Math.Round(580 * mon.DpiScale);
+        int xPx = mon.WorkLeftPx + Math.Max(0, (mon.WorkWidthPx - wPx) / 2);
+        int yPx = mon.WorkTopPx + Math.Max(0, (mon.WorkHeightPx - hPx) / 2);
+        AppWindow.MoveAndResize(new RectInt32(xPx, yPx, wPx, hPx));
         _ = LoadStateAsync();
     }
 
@@ -59,7 +64,7 @@ public sealed partial class SettingsWindow : Window
 
     private void SectionNavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SectionNavList.SelectedItem is not ListViewItem { Tag: string tag }) return;
+        if (PageGeneral is null || SectionNavList.SelectedItem is not ListViewItem { Tag: string tag }) return;
         PageGeneral.Visibility = tag == "General" ? Visibility.Visible : Visibility.Collapsed;
         PageShortcuts.Visibility = tag == "Shortcuts" ? Visibility.Visible : Visibility.Collapsed;
         PageLook.Visibility = tag == "Look" ? Visibility.Visible : Visibility.Collapsed;
@@ -83,9 +88,13 @@ public sealed partial class SettingsWindow : Window
             var applyBtn = new Button { Content = "Apply" };
             var status = new TextBlock
             {
-                Text = res.Succeeded ? "Active" : (res.ConflictMessage ?? "Conflict"),
+                Text = res.Succeeded
+                    ? (res.ConflictMessage ?? "Active")
+                    : (res.ConflictMessage ?? "Conflict"),
                 VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 11
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 220
             };
 
             var binding = res.Binding;

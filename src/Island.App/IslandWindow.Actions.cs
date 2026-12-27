@@ -88,8 +88,13 @@ public sealed partial class IslandWindow
     private async void CommandInputBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         var query = CommandInputBox.Text?.Trim() ?? string.Empty;
-        _searchCts?.Cancel();
-        _searchCts?.Dispose();
+        var prevCts = _searchCts;
+        _searchCts = null;
+        if (prevCts is not null)
+        {
+            try { prevCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevCts.Dispose();
+        }
 
         if (string.IsNullOrEmpty(query))
         {
@@ -97,8 +102,9 @@ public sealed partial class IslandWindow
             return;
         }
 
-        _searchCts = new CancellationTokenSource();
-        var ct = _searchCts.Token;
+        var myCts = new CancellationTokenSource();
+        _searchCts = myCts;
+        var ct = myCts.Token;
 
         try
         {
@@ -253,7 +259,9 @@ public sealed partial class IslandWindow
                 var note = await _services.Notes.GetByIdAsync(hit.Target);
                 if (note is not null)
                 {
-                    _services.StateMachine.OpenPanel();
+                    _services.StateMachine.OpenPanel(allowFromHidden: true);
+                    _services.StateMachine.OnPanelBodyClicked();
+                    _interop.AllowPanelFocus();
                     SwitchPanelTab("Notes");
                     LoadNoteIntoEditor(note);
                 }
@@ -287,9 +295,7 @@ public sealed partial class IslandWindow
     private async Task RunCommandAiAsync(string query, string action, bool useWebSearch, bool thinkHarder)
     {
         _aiCts?.Cancel();
-        var myCts = new CancellationTokenSource();
-        _aiCts = myCts;
-        var ct = myCts.Token;
+        _aiCts = null;
 
         _lastAiQuery = query;
         _lastAiAction = action;
@@ -316,6 +322,10 @@ public sealed partial class IslandWindow
             AiResponseText.Text = "Open Settings > AI to add your Anthropic API key. Local search, calculator, timers, notes, file shelf, and Watch This all work without a key.";
             return;
         }
+
+        var myCts = new CancellationTokenSource();
+        _aiCts = myCts;
+        var ct = myCts.Token;
 
         // Blocker #2: thread-safe flag instead of reading DependencyProperty AiResponseText.Text from thread-pool!
         bool receivedFirstChunk = false;
@@ -416,6 +426,7 @@ public sealed partial class IslandWindow
             // High #4: only mutate UI if this request is still the active one
             if (ReferenceEquals(_aiCts, myCts))
             {
+                _aiCts = null;
                 AiThinkingRing.IsActive = false;
                 AiThinkingRing.Visibility = Visibility.Collapsed;
                 AiCancelBtn.Visibility = Visibility.Collapsed;

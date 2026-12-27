@@ -463,10 +463,17 @@ public sealed partial class IslandWindow
     public async Task OpenNewStickyNoteAsync()
     {
         var note = await _services.Notes.CreateNoteAsync(NoteType.Text, "", "");
-        _services.StateMachine.OpenPanel();
+        _services.StateMachine.OpenPanel(allowFromHidden: true);
+        _services.StateMachine.OnPanelBodyClicked();
+        _interop.AllowPanelFocus();
+        Activate();
         SwitchPanelTab("Notes");
         LoadNoteIntoEditor(note);
         NoteBodyBox.Focus(FocusState.Programmatic);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            NoteBodyBox.Focus(FocusState.Programmatic);
+        });
     }
 
     public async Task SaveCurrentSelectionAsSourceNoteAsync()
@@ -730,7 +737,9 @@ public sealed partial class IslandWindow
     {
         if (_selectedNote is null) return;
         var mon = MonitorService.ResolveTargetMonitor(_monitorMode, _fixedMonitorName);
-        var pin = new NotePinRecord(_selectedNote.Id, mon.DeviceName, mon.WorkLeftPx + 80, mon.WorkTopPx + 100, 300, 260, true, false);
+        int wPx = (int)Math.Round(300 * mon.DpiScale);
+        int hPx = (int)Math.Round(260 * mon.DpiScale);
+        var pin = new NotePinRecord(_selectedNote.Id, mon.DeviceName, mon.WorkLeftPx + 80, mon.WorkTopPx + 100, wPx, hPx, true, false);
         await _services.Notes.SavePinAsync(pin);
         OpenPinnedNoteWindow(_selectedNote, pin);
     }
@@ -1029,7 +1038,7 @@ public sealed partial class IslandWindow
     // ==================== SYSTEM TRAY MENU HANDLERS (SHL-10) ====================
 
     private void TrayOpenCommand_Click(object sender, RoutedEventArgs e) => OpenCommandPalette();
-    private void TrayOpenPanel_Click(object sender, RoutedEventArgs e) => _services.StateMachine.OpenPanel();
+    private void TrayOpenPanel_Click(object sender, RoutedEventArgs e) => _services.StateMachine.OpenPanel(allowFromHidden: true);
     private async void TrayNewNote_Click(object sender, RoutedEventArgs e) => await OpenNewStickyNoteAsync();
     private void TrayWatchThis_Click(object sender, RoutedEventArgs e) => LaunchWatchThisSelection();
 
@@ -1039,18 +1048,21 @@ public sealed partial class IslandWindow
         {
             _services.ResumeFromPause();
             TrayPauseItem.Text = "Pause for 1 hour";
+            _services.Logger.Info("Tray", "resumed");
             PublishToast("IslandApp", "Resumed alerts.");
         }
         else
         {
             _services.PauseFor(TimeSpan.FromHours(1));
             TrayPauseItem.Text = "Resume alerts";
+            _services.Logger.Info("Tray", "paused_1h");
             PublishToast("IslandApp", "Paused alerts for 1 hour.");
         }
     }
 
     private void TraySettings_Click(object sender, RoutedEventArgs e)
     {
+        _services.Logger.Info("Tray", "settings_open");
         var settingsWin = new SettingsWindow(_services, this);
         settingsWin.Activate();
     }
@@ -1063,6 +1075,7 @@ public sealed partial class IslandWindow
 
     private async void TrayQuit_Click(object sender, RoutedEventArgs e)
     {
+        _services.Logger.Info("Tray", "quit_requested");
         if (Application.Current is App app)
         {
             await app.ShutdownGracefullyAsync();

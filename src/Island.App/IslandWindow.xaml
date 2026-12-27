@@ -13,6 +13,7 @@
     <!-- Fixed 760x500 transparent canvas; zero HWND resizing during state morphs -->
     <Grid
         x:Name="RootCanvas"
+        RequestedTheme="Dark"
         Width="760"
         Height="500"
         Background="Transparent"
@@ -29,7 +30,7 @@
             ContextMenuMode="SecondWindow">
             <tb:TaskbarIcon.ContextFlyout>
                 <MenuFlyout>
-                    <MenuFlyoutItem Text="Open Command (Alt+Space)" Click="TrayOpenCommand_Click" />
+                    <MenuFlyoutItem x:Name="TrayOpenCommandItem" Text="Open Command (Alt+Space)" Click="TrayOpenCommand_Click" />
                     <MenuFlyoutItem Text="Open Panel" Click="TrayOpenPanel_Click" />
                     <MenuFlyoutItem Text="New Sticky Note" Click="TrayNewNote_Click" />
                     <MenuFlyoutItem Text="Watch This" Click="TrayWatchThis_Click" />
@@ -496,7 +497,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="12">
+                                <Border Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="12">
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="Research Collect Mode" Foreground="{StaticResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
                                         <TextBlock x:Name="CollectModeStatusText" Text="Off — turn on to save every copy as a Source note (auto-stops after 30m)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" />
@@ -521,7 +522,7 @@
                                         <StackPanel x:Name="TopCpuList" Spacing="2" />
                                     </StackPanel>
                                 </Border>
-                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="10">
+                                <Border Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="10">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="Top Memory" Foreground="{StaticResource StatusGoodBrush}" FontSize="12" FontWeight="SemiBold" />
                                         <StackPanel x:Name="TopMemList" Spacing="2" />
@@ -700,7 +701,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                <Border Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
                                     <StackPanel Spacing="6">
                                         <TextBlock Text="Screenshot to Something Useful" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" />
                                         <TextBlock Text="Draw a box around a table, poster/event, error, or text." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" />

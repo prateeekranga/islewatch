@@ -17,11 +17,20 @@ namespace Island.Windows.Interop;
 public sealed class OverlayWindowInterop
 {
     private const uint DwmColorNone = 0xFFFFFFFE;
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
+    private const nint WsPopup = unchecked((int)0x80000000);
+    private const nint WsCaption = 0x00C00000;
+    private const nint WsThickFrame = 0x00040000;
+    private const nint WsBorder = 0x00800000;
+    private const nint WsDlgFrame = 0x00400000;
+    private const nint WsExLayered = 0x00080000;
     private const nint WsExToolWindow = 0x00000080;
     private const nint WsExTopmost = 0x00000008;
     private const nint WsExNoActivate = 0x08000000;
     private const nint WsExAppWindow = 0x00040000;
+
+    public const uint WmKeyDown = 0x0100;
 
     public const uint WmActivate = 0x0006;
     public const uint WmHotKey = 0x0312;
@@ -45,6 +54,11 @@ public sealed class OverlayWindowInterop
 
     public unsafe void ConfigureAsOverlay()
     {
+        // Strip standard window frame/caption/border styles so Window rect == Client rect (0px non-client offset!)
+        var style = GetWindowLongPtrCompat(_hwnd, GwlStyle);
+        style = (style & ~(WsCaption | WsThickFrame | WsBorder | WsDlgFrame)) | WsPopup;
+        SetWindowLongPtrCompat(_hwnd, GwlStyle, style);
+
         // Hide from Alt+Tab and taskbar, always on top, non-activating by default (SHL-3, SHL-4)
         var exStyle = GetWindowLongPtrCompat(_hwnd, GwlExStyle);
         exStyle = (exStyle | WsExToolWindow | WsExTopmost | WsExNoActivate) & ~WsExAppWindow;
@@ -69,6 +83,37 @@ public sealed class OverlayWindowInterop
             SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
             SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+    }
+
+    /// <summary>
+    /// Configures a full-screen area selection window (Watch This / Screenshot) with zero border and
+    /// hardware-composited OS translucency so the desktop underneath remains clearly visible.
+    /// </summary>
+    public static unsafe void ConfigureAsDimmedOverlay(nint hwndVal, byte alpha = 115)
+    {
+        var hwnd = HandleUtil.ToHwnd(hwndVal);
+        var style = GetWindowLongPtrCompat(hwnd, GwlStyle);
+        style = (style & ~(WsCaption | WsThickFrame | WsBorder | WsDlgFrame)) | WsPopup;
+        SetWindowLongPtrCompat(hwnd, GwlStyle, style);
+
+        var exStyle = GetWindowLongPtrCompat(hwnd, GwlExStyle);
+        exStyle = (exStyle | WsExLayered | WsExToolWindow | WsExTopmost) & ~WsExAppWindow;
+        SetWindowLongPtrCompat(hwnd, GwlExStyle, exStyle);
+
+        uint cornerPref = (uint)DWM_WINDOW_CORNER_PREFERENCE.DWMWCP_DONOTROUND;
+        PInvoke.DwmSetWindowAttribute(hwnd, DWMWINDOWATTRIBUTE.DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(uint));
+        uint borderColor = DwmColorNone;
+        PInvoke.DwmSetWindowAttribute(hwnd, DWMWINDOWATTRIBUTE.DWMWA_BORDER_COLOR, &borderColor, sizeof(uint));
+
+        PInvoke.SetLayeredWindowAttributes(hwnd, new COLORREF(0), alpha, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+        PInvoke.SetWindowPos(
+            hwnd,
+            new HWND(-1),
+            0, 0, 0, 0,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
+            SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+        PInvoke.SetForegroundWindow(hwnd);
     }
 
     public void ShowNoActivate()
@@ -108,15 +153,14 @@ public sealed class OverlayWindowInterop
             return;
         }
 
-        const int aaPad = 2;
-        int pad = aaPad + Math.Max(0, extraOvershootPx);
+        int pad = Math.Max(0, extraOvershootPx);
 
         double leftDip = (canvasWidthDip - pillWidthDip) * 0.5;
-        int leftPx = Math.Max(0, (int)Math.Floor(leftDip * dpiScale) - pad);
+        int leftPx = Math.Max(0, (int)Math.Round(leftDip * dpiScale) - pad);
         int topPx = 0;
-        int rightPx = (int)Math.Ceiling((leftDip + pillWidthDip) * dpiScale) + pad + 1;
-        int bottomPx = (int)Math.Ceiling(pillHeightDip * dpiScale) + pad + 1;
-        int ellipsePx = (int)Math.Round((cornerRadiusDip * dpiScale + aaPad) * 2.0);
+        int rightPx = (int)Math.Round((leftDip + pillWidthDip) * dpiScale) + pad + 1;
+        int bottomPx = (int)Math.Round(pillHeightDip * dpiScale) + pad + 1;
+        int ellipsePx = (int)Math.Round(cornerRadiusDip * dpiScale * 2.0);
 
         var hRgn = PInvoke.CreateRoundRectRgn(leftPx, topPx, rightPx, bottomPx, ellipsePx, ellipsePx);
         if (PInvoke.SetWindowRgn(_hwnd, hRgn, false) == 0)

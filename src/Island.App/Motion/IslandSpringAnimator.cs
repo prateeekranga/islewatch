@@ -119,19 +119,19 @@ public sealed class IslandSpringAnimator
         radiusSpring.FinalValue = targetRadius;
 
         var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-        _pillGeometry.StartAnimation("Size", sizeSpring);
-        _pillGeometry.StartAnimation("CornerRadius", radiusSpring);
-        batch.End();
-
         var capturedTarget = target;
-        batch.Completed += (_, _) =>
+        void OnBatchCompleted(object sender, CompositionBatchCompletedEventArgs args)
         {
-            batch.Dispose();
+            batch.Completed -= OnBatchCompleted;
             if (gen == _animGeneration)
             {
                 AnimationSettled?.Invoke(capturedTarget);
             }
-        };
+        }
+        batch.Completed += OnBatchCompleted;
+        _pillGeometry.StartAnimation("Size", sizeSpring);
+        _pillGeometry.StartAnimation("CornerRadius", radiusSpring);
+        batch.End();
     }
 
     /// <summary>
@@ -149,18 +149,18 @@ public sealed class IslandSpringAnimator
             fadeOut.InsertKeyFrame(1.0f, 0.0f);
             fadeOut.Duration = TimeSpan.FromMilliseconds(IsReducedMotion ? DesignTokens.ReducedMotionFadeMs : DesignTokens.ContentFadeOutMs);
             var batch = _compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            outVis.StartAnimation("Opacity", fadeOut);
-            batch.End();
-
             var capturedOut = outgoing;
-            batch.Completed += (_, _) =>
+            void OnFadeOutCompleted(object sender, CompositionBatchCompletedEventArgs args)
             {
-                batch.Dispose();
+                batch.Completed -= OnFadeOutCompleted;
                 if (!ReferenceEquals(capturedOut, _activeContent))
                 {
                     capturedOut.Visibility = Visibility.Collapsed;
                 }
-            };
+            }
+            batch.Completed += OnFadeOutCompleted;
+            outVis.StartAnimation("Opacity", fadeOut);
+            batch.End();
         }
 
         if (incoming is not null)
