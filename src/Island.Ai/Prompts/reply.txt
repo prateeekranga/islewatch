@@ -1,0 +1,1 @@
+Write a reply that says: {intent}. Match the tone of the samples in <samples>. Do not add facts, dates or promises. Put [gaps] where a detail is needed.

@@ -1,0 +1,3 @@
+Inspect the attached screenshot. Classify it as one of: table, event, error, text, or other.
+For tables, extract clean CSV in CsvData. For events/posters/invitations, populate EventTitle, EventStartIso, EventEndIso, EventLocation. For errors, explain clearly and give concrete SuggestedSteps. For text, extract cleanly into ExtractedText.
+Never guess unclear values: mark them as [unclear] and list them in UnclearFields.

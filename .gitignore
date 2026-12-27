@@ -1,0 +1,30 @@
+# .NET / Visual Studio / WinUI 3
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+AppPackages/
+BundleArtifacts/
+Package.StoreAssociation.xml
+*.appx
+*.msix
+*.msixbundle
+*.appxupload
+*.cer
+*.pfx
+
+# Test results & coverage
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# Artifacts & local runtime data
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1 @@
+Explain in plain words for someone new to this. For an error: what it means, the likely cause, the first thing to try.

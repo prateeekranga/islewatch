@@ -1,0 +1,821 @@
+<Window
+    x:Class="Island.App.IslandWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tb="using:H.NotifyIcon"
+    xmlns:winuiex="using:WinUIEx"
+    Title="IslandApp">
+
+    <Window.SystemBackdrop>
+        <winuiex:TransparentTintBackdrop TintColor="Transparent" />
+    </Window.SystemBackdrop>
+
+    <!-- Fixed 760x500 transparent canvas; zero HWND resizing during state morphs -->
+    <Grid
+        x:Name="RootCanvas"
+        Width="760"
+        Height="500"
+        Background="Transparent"
+        AllowDrop="True"
+        DragEnter="RootCanvas_DragEnter"
+        DragOver="RootCanvas_DragOver"
+        DragLeave="RootCanvas_DragLeave"
+        Drop="RootCanvas_Drop">
+
+        <!-- System Tray Icon (SHL-10) -->
+        <tb:TaskbarIcon
+            x:Name="TrayIcon"
+            ToolTipText="IslandApp — Alt+Space"
+            ContextMenuMode="SecondWindow">
+            <tb:TaskbarIcon.ContextFlyout>
+                <MenuFlyout>
+                    <MenuFlyoutItem Text="Open Command (Alt+Space)" Click="TrayOpenCommand_Click" />
+                    <MenuFlyoutItem Text="Open Panel" Click="TrayOpenPanel_Click" />
+                    <MenuFlyoutItem Text="New Sticky Note" Click="TrayNewNote_Click" />
+                    <MenuFlyoutItem Text="Watch This" Click="TrayWatchThis_Click" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="TrayPauseItem" Text="Pause for 1 hour" Click="TrayPause_Click" />
+                    <MenuFlyoutItem Text="Settings" Click="TraySettings_Click" />
+                    <MenuFlyoutItem Text="First Run Tour" Click="TrayFirstRun_Click" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Quit" Click="TrayQuit_Click" />
+                </MenuFlyout>
+            </tb:TaskbarIcon.ContextFlyout>
+        </tb:TaskbarIcon>
+
+        <!-- GPU-clipped aperture host (MOT-1, MOT-2: clip morphs smoothly; inner views never stretch) -->
+        <Grid
+            x:Name="PillClipHost"
+            Width="760"
+            Height="500"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            PointerEntered="PillClipHost_PointerEntered"
+            PointerExited="PillClipHost_PointerExited"
+            PointerPressed="PillClipHost_PointerPressed"
+            KeyDown="PillClipHost_KeyDown">
+
+            <!-- Surface backdrop: opaque black in Rest/Alert/Peek/Drop, #0B0B0D @ 88% in Panel -->
+            <Border
+                x:Name="PillSurfaceBackdrop"
+                Background="{StaticResource SurfaceRestBrush}"
+                BorderThickness="0" />
+
+            <!-- ==================== 1. RESTING (180x36) ==================== -->
+            <Grid
+                x:Name="RestingView"
+                Width="180"
+                Height="36"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="14,0"
+                AutomationProperties.Name="Island Resting Pill">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Cover art thumbnail OR subtle accent pill dot -->
+                <Border
+                    x:Name="RestingArtBorder"
+                    Width="20"
+                    Height="20"
+                    CornerRadius="10"
+                    Background="#1FFFFFFF"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <Image x:Name="RestingArtImage" Stretch="UniformToFill" />
+                </Border>
+
+                <!-- Center: Clock OR compact media/watch status -->
+                <TextBlock
+                    x:Name="RestingLabel"
+                    Grid.Column="1"
+                    Text="12:00"
+                    Foreground="{StaticResource TextPrimaryBrush}"
+                    FontFamily="Segoe UI Variable"
+                    FontSize="13"
+                    FontWeight="SemiBold"
+                    TextTrimming="CharacterEllipsis"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="6,0" />
+
+                <!-- Right: Sound wave (only when playing & not on battery saver) + up to 2 activity dots -->
+                <StackPanel
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center">
+                    <StackPanel
+                        x:Name="RestingWavePanel"
+                        Orientation="Horizontal"
+                        Spacing="2"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <Border x:Name="WaveBar1" Width="2" Height="10" CornerRadius="1" Background="{StaticResource AccentDefaultBrush}" />
+                        <Border x:Name="WaveBar2" Width="2" Height="14" CornerRadius="1" Background="{StaticResource AccentDefaultBrush}" />
+                        <Border x:Name="WaveBar3" Width="2" Height="8" CornerRadius="1" Background="{StaticResource AccentDefaultBrush}" />
+                    </StackPanel>
+                    <Ellipse
+                        x:Name="WatchActiveDot"
+                        Width="7"
+                        Height="7"
+                        Fill="{StaticResource StatusGoodBrush}"
+                        Visibility="Collapsed"
+                        ToolTipService.ToolTip="Watch This is active" />
+                    <Ellipse
+                        x:Name="SecondaryActivityDot"
+                        Width="7"
+                        Height="7"
+                        Fill="{StaticResource StatusWarnBrush}"
+                        Visibility="Collapsed"
+                        ToolTipService.ToolTip="Activity waiting" />
+                </StackPanel>
+            </Grid>
+
+            <!-- ==================== 2. ALERT (380x84) ==================== -->
+            <Grid
+                x:Name="AlertView"
+                Width="380"
+                Height="84"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="16,12"
+                Visibility="Collapsed"
+                AutomationProperties.LiveSetting="Polite"
+                AutomationProperties.Name="Island Alert">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    x:Name="AlertAccentBadge"
+                    Width="36"
+                    Height="36"
+                    CornerRadius="12"
+                    Background="#224C9BFF"
+                    VerticalAlignment="Center"
+                    Margin="0,0,12,0">
+                    <FontIcon
+                        x:Name="AlertIcon"
+                        Glyph="&#xE7E7;"
+                        FontSize="16"
+                        Foreground="{StaticResource AccentDefaultBrush}" />
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        x:Name="AlertTitleText"
+                        Text="Notification"
+                        Foreground="{StaticResource TextPrimaryBrush}"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        TextTrimming="CharacterEllipsis"
+                        MaxLines="1" />
+                    <TextBlock
+                        x:Name="AlertBodyText"
+                        Text=""
+                        Foreground="{StaticResource TextSecondaryBrush}"
+                        FontSize="12"
+                        TextTrimming="CharacterEllipsis"
+                        MaxLines="2"
+                        TextWrapping="WrapWholeWords" />
+                </StackPanel>
+
+                <StackPanel
+                    x:Name="AlertActionsPanel"
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center"
+                    Margin="8,0,0,0" />
+            </Grid>
+
+            <!-- ==================== 3. PEEK (420x132) ==================== -->
+            <Grid
+                x:Name="PeekView"
+                Width="420"
+                Height="132"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="16,14"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Island Peek">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Media Row -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Width="44" Height="44" CornerRadius="10" Background="#1FFFFFFF" Margin="0,0,12,0">
+                        <Grid>
+                            <FontIcon Glyph="&#xE8D6;" FontSize="18" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <Image x:Name="PeekArtImage" Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock
+                            x:Name="PeekMediaTitle"
+                            Text="Nothing playing"
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="PeekMediaArtist"
+                            Text="Click to open Panel · Alt+Space for Search &amp; AI"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            FontSize="12"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="PeekPrevBtn" Content="&#xE892;" Style="{StaticResource PillIconButtonStyle}" Click="MediaPrev_Click" AutomationProperties.Name="Previous track" />
+                        <Button x:Name="PeekPlayPauseBtn" Content="&#xE768;" Style="{StaticResource PillIconButtonStyle}" Click="MediaPlayPause_Click" AutomationProperties.Name="Play or pause" />
+                        <Button x:Name="PeekNextBtn" Content="&#xE893;" Style="{StaticResource PillIconButtonStyle}" Click="MediaNext_Click" AutomationProperties.Name="Next track" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Seek bar (hidden for live streams per MED-2) -->
+                <ProgressBar
+                    x:Name="PeekSeekBar"
+                    Grid.Row="1"
+                    Minimum="0"
+                    Maximum="100"
+                    Value="0"
+                    Foreground="{StaticResource AccentDefaultBrush}"
+                    VerticalAlignment="Center"
+                    Margin="0,8"
+                    Visibility="Collapsed" />
+
+                <!-- Live timers / watches / quick buttons -->
+                <Grid Grid.Row="2" Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock
+                        x:Name="PeekStatusRow"
+                        Text="No active timers or watches"
+                        Foreground="{StaticResource TextSecondaryBrush}"
+                        FontSize="11"
+                        VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <Button Content="Watch" Style="{StaticResource PillActionButtonStyle}" Click="QuickStartWatch_Click" />
+                        <Button Content="Note" Style="{StaticResource PillActionButtonStyle}" Click="QuickNewNote_Click" />
+                        <Button Content="Panel" Style="{StaticResource PillActionButtonStyle}" Click="OpenPanelFromPeek_Click" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== 4. COMMAND (680x64 -> 680x460) ==================== -->
+            <Grid
+                x:Name="CommandView"
+                Width="680"
+                MaxHeight="460"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="16,12"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Command Search and AI">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Top search / AI bar (40px height + 24px vertical padding = 64px base height) -->
+                <Grid Grid.Row="0" Height="40">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <FontIcon
+                        Glyph="&#xE721;"
+                        FontSize="16"
+                        Foreground="{StaticResource AccentDefaultBrush}"
+                        VerticalAlignment="Center"
+                        Margin="4,0,10,0" />
+
+                    <TextBox
+                        x:Name="CommandInputBox"
+                        Grid.Column="1"
+                        PlaceholderText="Search apps, files, notes, math…  Tab for AI · Ctrl+Enter for Web"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="{StaticResource TextPrimaryBrush}"
+                        FontSize="15"
+                        VerticalAlignment="Center"
+                        TextChanged="CommandInputBox_TextChanged"
+                        KeyDown="CommandInputBox_KeyDown"
+                        AutomationProperties.Name="Search or ask AI" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button Content="Ask AI" Style="{StaticResource PillActionButtonStyle}" Click="CommandAskAi_Click" ToolTipService.ToolTip="Tab" />
+                        <Button Content="Web" Style="{StaticResource PillActionButtonStyle}" Click="CommandAskWebAi_Click" ToolTipService.ToolTip="Web answer with sources" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Removable context chip (AI-10: "Selected text, 240 words ×") + AI action chips -->
+                <StackPanel
+                    x:Name="CommandContextBar"
+                    Grid.Row="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    Margin="0,8,0,4"
+                    Visibility="Collapsed">
+                    <Border Background="#284C9BFF" CornerRadius="10" Padding="8,4">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock x:Name="CommandAttachmentChipText" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" />
+                            <Button Content="×" Padding="4,0" FontSize="11" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextPrimaryBrush}" Click="RemoveCommandAttachment_Click" AutomationProperties.Name="Remove attached context" />
+                        </StackPanel>
+                    </Border>
+                    <Button Content="Summarise" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="summarise" />
+                    <Button Content="Fix" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="rewrite:fix grammar and clarity" />
+                    <Button Content="Shorten" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="rewrite:shorten concisely" />
+                    <Button Content="Translate" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="translate" />
+                    <Button Content="Explain" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="explain" />
+                    <Button Content="Reply" Style="{StaticResource PillActionButtonStyle}" Click="AiQuickAction_Click" Tag="reply" />
+                </StackPanel>
+
+                <!-- Results list OR Streaming AI response -->
+                <Grid Grid.Row="2" Margin="0,6,0,0">
+                    <ScrollViewer x:Name="CommandResultsScroller" MaxHeight="340" Visibility="Collapsed">
+                        <StackPanel x:Name="CommandResultsList" Spacing="4" />
+                    </ScrollViewer>
+
+                    <Grid x:Name="CommandAiResultPanel" Visibility="Collapsed" MaxHeight="340">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                            <ProgressRing x:Name="AiThinkingRing" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
+                            <TextBlock x:Name="AiStatusLabel" Text="" Foreground="{StaticResource AccentDefaultBrush}" FontSize="12" FontWeight="SemiBold" />
+                            <Button x:Name="AiCancelBtn" Content="Cancel (Esc)" Style="{StaticResource PillActionButtonStyle}" Visibility="Collapsed" Click="AiCancel_Click" />
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="1" MaxHeight="210">
+                            <TextBlock
+                                x:Name="AiResponseText"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                FontSize="13"
+                                TextWrapping="WrapWholeWords"
+                                IsTextSelectionEnabled="True" />
+                        </ScrollViewer>
+
+                        <!-- Verified web citations (SEC-5) -->
+                        <StackPanel x:Name="AiCitationsPanel" Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="0,6,0,0" Visibility="Collapsed" />
+
+                        <!-- AI-7 actions: Replace, Copy, Try again, Think harder, Save note -->
+                        <StackPanel x:Name="AiResultActionsBar" Grid.Row="3" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0" Visibility="Collapsed">
+                            <Button x:Name="AiReplaceBtn" Content="Replace" Style="{StaticResource PillActionButtonStyle}" Click="AiReplace_Click" />
+                            <Button Content="Copy" Style="{StaticResource PillActionButtonStyle}" Click="AiCopy_Click" />
+                            <Button Content="Try again" Style="{StaticResource PillActionButtonStyle}" Click="AiTryAgain_Click" />
+                            <Button Content="Think harder" Style="{StaticResource PillActionButtonStyle}" Click="AiThinkHarder_Click" />
+                            <Button Content="Save as note" Style="{StaticResource PillActionButtonStyle}" Click="AiSaveAsNote_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== 5. PANEL (720x420) ==================== -->
+            <Grid
+                x:Name="PanelView"
+                Width="720"
+                Height="420"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="16,14"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Island Panel">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Top Navigation Bar: 6 PRD Tabs (Now, Tasks, Messages, Notes, Shelf, AI) + Settings/Close -->
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Button x:Name="TabNowBtn" Content="Now" Tag="Now" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                        <Button x:Name="TabTasksBtn" Content="Tasks" Tag="Tasks" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                        <Button x:Name="TabMessagesBtn" Content="Messages" Tag="Messages" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                        <Button x:Name="TabNotesBtn" Content="Notes" Tag="Notes" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                        <Button x:Name="TabShelfBtn" Content="Shelf" Tag="Shelf" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                        <Button x:Name="TabAiBtn" Content="AI" Tag="AI" Style="{StaticResource PillTabButtonStyle}" Click="PanelTab_Click" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <Button Content="&#xE713;" Style="{StaticResource PillIconButtonStyle}" Click="TraySettings_Click" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Open Settings" />
+                        <Button Content="&#xE711;" Style="{StaticResource PillIconButtonStyle}" Click="ClosePanel_Click" ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close Panel" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Dynamic Panel Tab Host -->
+                <Grid Grid.Row="1">
+                    <!-- TAB 1: NOW -->
+                    <ScrollViewer x:Name="PanelNowTab" Visibility="Visible">
+                        <StackPanel Spacing="12">
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="52" Height="52" CornerRadius="10" Background="#22FFFFFF" Margin="0,0,12,0">
+                                        <Image x:Name="NowArtImage" Stretch="UniformToFill" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock x:Name="NowMediaTitle" Text="No active media" Foreground="{StaticResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="NowMediaSubtitle" Text="Play Spotify, Edge, or any media app" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+                                        <StackPanel x:Name="NowPlayersList" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Content="&#xE892;" Style="{StaticResource PillIconButtonStyle}" Click="MediaPrev_Click" AutomationProperties.Name="Previous" />
+                                        <Button x:Name="NowPlayPauseBtn" Content="&#xE768;" Style="{StaticResource PillIconButtonStyle}" Click="MediaPlayPause_Click" AutomationProperties.Name="Play or Pause" />
+                                        <Button Content="&#xE893;" Style="{StaticResource PillIconButtonStyle}" Click="MediaNext_Click" AutomationProperties.Name="Next" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Active Watches + Quick Start -->
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <TextBlock Text="Watch This" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                            <Button Content="Watch region (Alt+Shift+W)" Style="{StaticResource PillActionButtonStyle}" Click="QuickStartWatch_Click" />
+                                            <Button Content="Screenshot (Alt+Shift+S)" Style="{StaticResource PillActionButtonStyle}" Click="QuickScreenshotTool_Click" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="NowWatchesList" Spacing="6" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Timers + Research Collect Mode -->
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="12">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="Timers" Foreground="{StaticResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBox x:Name="QuickTimerInput" Width="180" PlaceholderText="e.g. 10 min tea" />
+                                            <Button Content="Start" Style="{StaticResource PillActionButtonStyle}" Click="AddQuickTimer_Click" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="NowTimersList" Spacing="4" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="14" Padding="12">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="Research Collect Mode" Foreground="{StaticResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="CollectModeStatusText" Text="Off — turn on to save every copy as a Source note (auto-stops after 30m)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" />
+                                        <Button x:Name="CollectModeToggleBtn" Content="Start Collect Mode" Style="{StaticResource PillActionButtonStyle}" Click="ToggleCollectMode_Click" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 2: TASKS -->
+                    <ScrollViewer x:Name="PanelTasksTab" Visibility="Collapsed">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="10">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="Top CPU" Foreground="{StaticResource AccentDefaultBrush}" FontSize="12" FontWeight="SemiBold" />
+                                        <StackPanel x:Name="TopCpuList" Spacing="2" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="10">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="Top Memory" Foreground="{StaticResource StatusGoodBrush}" FontSize="12" FontWeight="SemiBold" />
+                                        <StackPanel x:Name="TopMemList" Spacing="2" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="6">
+                                    <Grid>
+                                        <TextBlock Text="Saved Plan Tasks" Foreground="{StaticResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
+                                        <Button Content="Export Markdown" HorizontalAlignment="Right" Style="{StaticResource PillActionButtonStyle}" Click="ExportTasksMarkdown_Click" />
+                                    </Grid>
+                                    <StackPanel x:Name="SavedTasksList" Spacing="4" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Open Windows" Foreground="{StaticResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
+                                    <StackPanel x:Name="OpenWindowsList" Spacing="4" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 3: MESSAGES -->
+                    <Grid x:Name="PanelMessagesTab" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                            <TextBlock x:Name="MessagesAccessBanner" Text="" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
+                            <Button x:Name="GrantNotificationsBtn" Content="Allow notification access" Style="{StaticResource PillActionButtonStyle}" Click="GrantNotifications_Click" Visibility="Collapsed" />
+                            <Button x:Name="HideMessageTextBtn" Content="Hide message text: Off" Style="{StaticResource PillActionButtonStyle}" Click="ToggleHideMessageText_Click" />
+                            <Button Content="Refresh" Style="{StaticResource PillActionButtonStyle}" Click="RefreshMessages_Click" />
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="1">
+                            <StackPanel x:Name="MessagesListPanel" Spacing="6" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- TAB 4: NOTES -->
+                    <Grid x:Name="PanelNotesTab" Visibility="Collapsed" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left notes list + FTS5 search + filters -->
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBox x:Name="NotesSearchBox" PlaceholderText="Search notes or #tag…" TextChanged="NotesSearchBox_TextChanged" />
+
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="0,6">
+                                <Button Content="+ New" Style="{StaticResource PillActionButtonStyle}" Click="NotesNew_Click" />
+                                <Button Content="Templates" Style="{StaticResource PillActionButtonStyle}" Click="NotesTemplates_Click" />
+                                <Button Content="Export" Style="{StaticResource PillActionButtonStyle}" Click="NotesExportAll_Click" />
+                            </StackPanel>
+
+                            <ScrollViewer Grid.Row="2">
+                                <StackPanel x:Name="NotesListPanel" Spacing="4" />
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- Right live note editor (1s autosave, secret check, pin, copy code) -->
+                        <Border Grid.Column="1" Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="NoteTitleBox" PlaceholderText="Note title…" BorderThickness="0" Background="Transparent" FontSize="15" FontWeight="SemiBold" TextChanged="NoteEditor_TextChanged" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                        <ComboBox x:Name="NoteTypeCombo" Width="98" SelectionChanged="NoteTypeCombo_SelectionChanged">
+                                            <ComboBoxItem Content="Text" Tag="Text" />
+                                            <ComboBoxItem Content="Checklist" Tag="Checklist" />
+                                            <ComboBoxItem Content="Code" Tag="Code" />
+                                            <ComboBoxItem Content="Source" Tag="Source" />
+                                        </ComboBox>
+                                        <Button Content="Pin" Style="{StaticResource PillActionButtonStyle}" Click="PinSelectedNote_Click" ToolTipService.ToolTip="Pin to desktop" />
+                                        <Button Content="Copy" Style="{StaticResource PillActionButtonStyle}" Click="CopySelectedNote_Click" ToolTipService.ToolTip="Copy exact text/code" />
+                                        <Button Content="Delete" Style="{StaticResource PillActionButtonStyle}" Click="DeleteSelectedNote_Click" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Secret warning (DEV-3) + Source link bar (RES-3) -->
+                                <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,4">
+                                    <Border x:Name="NoteSecretWarningBanner" Background="#33FF5C5C" CornerRadius="8" Padding="8,4" Visibility="Collapsed">
+                                        <TextBlock x:Name="NoteSecretWarningText" Foreground="{StaticResource StatusBadBrush}" FontSize="11" TextWrapping="Wrap" />
+                                    </Border>
+                                    <StackPanel x:Name="NoteSourceBar" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                                        <TextBlock Text="Source:" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" VerticalAlignment="Center" />
+                                        <TextBox x:Name="NoteSourceUrlBox" Width="280" PlaceholderText="Add source URL…" FontSize="11" TextChanged="NoteEditor_TextChanged" />
+                                        <Button Content="Open" Style="{StaticResource PillActionButtonStyle}" Click="OpenNoteSource_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <TextBox
+                                    x:Name="NoteBodyBox"
+                                    Grid.Row="2"
+                                    AcceptsReturn="True"
+                                    TextWrapping="Wrap"
+                                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                    PlaceholderText="Write a note, checklist (- [ ] item), or paste code…"
+                                    TextChanged="NoteEditor_TextChanged" />
+
+                                <Grid Grid.Row="3" Margin="0,6,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBox x:Name="NoteTagsBox" Width="170" PlaceholderText="#tags comma separated" FontSize="11" TextChanged="NoteEditor_TextChanged" />
+                                        <Button Content="Save as template" Style="{StaticResource PillActionButtonStyle}" Click="SaveNoteAsTemplate_Click" />
+                                        <Button Content="Ask AI" Style="{StaticResource PillActionButtonStyle}" Click="AskAiAboutNote_Click" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="NoteSaveStatusText" Text="Saved" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- TAB 5: SHELF -->
+                    <Grid x:Name="PanelShelfTab" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock Text="Drop files onto the pill to hold them. Drag items out to copy (hold Shift to move)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
+                            <Button Content="Clear unpinned" HorizontalAlignment="Right" Style="{StaticResource PillActionButtonStyle}" Click="ShelfClearUnpinned_Click" />
+                        </Grid>
+                        <ScrollViewer Grid.Row="1">
+                            <StackPanel x:Name="ShelfItemsPanel" Spacing="6" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- TAB 6: AI TOOLS -->
+                    <ScrollViewer x:Name="PanelAiTab" Visibility="Collapsed">
+                        <StackPanel Spacing="10">
+                            <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Brain Dump to Plan" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBox x:Name="BrainDumpInput" AcceptsReturn="True" Height="74" TextWrapping="Wrap" PlaceholderText="Dump messy thoughts, errands, deadlines…" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Button Content="Turn into plan" Style="{StaticResource PillActionButtonStyle}" Click="RunBrainDump_Click" />
+                                        <Button x:Name="SaveBrainDumpBtn" Content="Save checked tasks" Style="{StaticResource PillActionButtonStyle}" Visibility="Collapsed" Click="SaveBrainDumpTasks_Click" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="BrainDumpPreviewList" Spacing="4" />
+                                </StackPanel>
+                            </Border>
+
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="Reply for Me" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBox x:Name="ReplyIncomingBox" PlaceholderText="Paste message you received…" AcceptsReturn="True" Height="56" TextWrapping="Wrap" />
+                                        <TextBox x:Name="ReplyIntentBox" PlaceholderText="Short intent (e.g. yes, but Tuesday)" />
+                                        <Button Content="Draft reply" Style="{StaticResource PillActionButtonStyle}" Click="RunReplyForMe_Click" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource SurfaceCardBrush}" CornerRadius="12" Padding="12">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="Screenshot to Something Useful" Foreground="{StaticResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock Text="Draw a box around a table, poster/event, error, or text." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" />
+                                        <Button Content="Capture screen area (Alt+Shift+S)" Style="{StaticResource PillActionButtonStyle}" Click="QuickScreenshotTool_Click" />
+                                        <TextBlock x:Name="ScreenshotStatusText" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" />
+                                        <StackPanel x:Name="ScreenshotActionsPanel" Orientation="Horizontal" Spacing="6" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== 6. DROP TARGETS (520x120) ==================== -->
+            <Grid
+                x:Name="DropView"
+                Width="520"
+                Height="120"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="14"
+                ColumnSpacing="8"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Drop Targets">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    x:Name="DropTargetHold"
+                    Grid.Column="0"
+                    Background="#244C9BFF"
+                    BorderBrush="{StaticResource AccentDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    AllowDrop="True"
+                    DragEnter="DropZone_DragEnter"
+                    DragOver="DropZone_DragOver"
+                    DragLeave="DropZone_DragLeave"
+                    Drop="DropZone_Drop"
+                    Tag="Hold">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="20" Foreground="{StaticResource AccentDefaultBrush}" />
+                        <TextBlock Text="HOLD" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock Text="keep here" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    x:Name="DropTargetAi"
+                    Grid.Column="1"
+                    Background="#18FFFFFF"
+                    BorderBrush="#33FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    AllowDrop="True"
+                    DragEnter="DropZone_DragEnter"
+                    DragOver="DropZone_DragOver"
+                    DragLeave="DropZone_DragLeave"
+                    Drop="DropZone_Drop"
+                    Tag="AskAi">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                        <FontIcon Glyph="&#xE99A;" FontSize="20" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="ASK AI" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock Text="about this" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    x:Name="DropTargetNote"
+                    Grid.Column="2"
+                    Background="#18FFFFFF"
+                    BorderBrush="#33FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    AllowDrop="True"
+                    DragEnter="DropZone_DragEnter"
+                    DragOver="DropZone_DragOver"
+                    DragLeave="DropZone_DragLeave"
+                    Drop="DropZone_Drop"
+                    Tag="Note">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                        <FontIcon Glyph="&#xE70B;" FontSize="20" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="NOTE" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock Text="attach it" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    x:Name="DropTargetCopyPath"
+                    Grid.Column="3"
+                    Background="#18FFFFFF"
+                    BorderBrush="#33FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    AllowDrop="True"
+                    DragEnter="DropZone_DragEnter"
+                    DragOver="DropZone_DragOver"
+                    DragLeave="DropZone_DragLeave"
+                    Drop="DropZone_Drop"
+                    Tag="CopyPath">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                        <FontIcon Glyph="&#xE8C8;" FontSize="20" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="COPY PATH" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock Text="as text" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- GPU ShapeVisual rim border overlay (always synced to exact rounded pill clip) -->
+            <Grid x:Name="PillRimOverlayHost" IsHitTestVisible="False" />
+        </Grid>
+    </Grid>
+</Window>

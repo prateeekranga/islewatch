@@ -1,0 +1,1 @@
+Translate into {language}. Keep tone and formatting. Leave code and names unchanged.

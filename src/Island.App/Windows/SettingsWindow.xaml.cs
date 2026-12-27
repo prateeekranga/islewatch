@@ -1,0 +1,313 @@
+using Island.App.Services;
+using Island.Windows.Interop;
+using Island.Windows.Shell;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Graphics;
+
+namespace Island.App.Windows;
+
+/// <summary>
+/// Full 10-page Settings &amp; Privacy window matching PRD §10.2 &amp; SEC-8.
+/// </summary>
+public sealed partial class SettingsWindow : Window
+{
+    private readonly AppServices _services;
+    private readonly IslandWindow _island;
+    private bool _loading = true;
+
+    public SettingsWindow(AppServices services, IslandWindow island)
+    {
+        _services = services;
+        _island = island;
+        InitializeComponent();
+        AppWindow.Resize(new SizeInt32(780, 560));
+        _ = LoadStateAsync();
+    }
+
+    private async Task LoadStateAsync()
+    {
+        _loading = true;
+
+        StartWithWindowsToggle.IsOn = await WindowsShellHelper.IsStartupEnabledAsync();
+        HideFullScreenToggle.IsOn = await _services.Settings.GetBoolAsync("general.hide_fullscreen", true);
+        SongAlertsToggle.IsOn = _services.Media.ShowSongChangeAlerts;
+        SettingsHideTextToggle.IsOn = _services.Messages.HideMessageText;
+        SmartCopyMasterToggle.IsOn = _services.SmartCopy.Engine.IsEnabled;
+        WatchStuckMinutesBox.Value = await _services.Settings.GetIntAsync("watch.stuck_minutes", 3);
+        ShelfClearDaysBox.Value = await _services.Settings.GetIntAsync("shelf.clear_days", 7);
+        SavedCopiesPathText.Text = $"Saved copies folder: {_services.Database.SavedCopiesDirectory}";
+
+        var monMode = await _services.Settings.GetAsync("general.monitor_mode") ?? "Primary";
+        MonitorModeCombo.SelectedIndex = monMode switch { "FollowMouse" => 1, "Fixed" => 2, _ => 0 };
+
+        SettingsNotifStatusText.Text = $"Current Windows access: {_services.Messages.AccessState}";
+
+        var cost = await _services.GetMonthlyEstimatedCostUsdAsync();
+        MonthlyCostText.Text = $"Estimated AI spend this month: ${cost:F4} USD";
+        ApiKeyStatusText.Text = _services.HasApiKey ? "Key saved in Windows Credential Vault." : "No AI key configured.";
+        TranslateLangBox.Text = await _services.Settings.GetAsync("ai.translate_language") ?? "English";
+        ToneSample1Box.Text = await _services.Settings.GetAsync("ai.tone_sample_1") ?? string.Empty;
+        ToneSample2Box.Text = await _services.Settings.GetAsync("ai.tone_sample_2") ?? string.Empty;
+
+        PopulateShortcuts();
+        PopulateSmartCopyTypes();
+        await PopulateBinAsync();
+
+        _loading = false;
+    }
+
+    private void SectionNavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SectionNavList.SelectedItem is not ListViewItem { Tag: string tag }) return;
+        PageGeneral.Visibility = tag == "General" ? Visibility.Visible : Visibility.Collapsed;
+        PageShortcuts.Visibility = tag == "Shortcuts" ? Visibility.Visible : Visibility.Collapsed;
+        PageLook.Visibility = tag == "Look" ? Visibility.Visible : Visibility.Collapsed;
+        PageMessages.Visibility = tag == "Messages" ? Visibility.Visible : Visibility.Collapsed;
+        PageSmartCopy.Visibility = tag == "SmartCopy" ? Visibility.Visible : Visibility.Collapsed;
+        PageWatch.Visibility = tag == "Watch" ? Visibility.Visible : Visibility.Collapsed;
+        PageNotes.Visibility = tag == "Notes" ? Visibility.Visible : Visibility.Collapsed;
+        PageShelf.Visibility = tag == "Shelf" ? Visibility.Visible : Visibility.Collapsed;
+        PageAi.Visibility = tag == "AI" ? Visibility.Visible : Visibility.Collapsed;
+        PagePrivacy.Visibility = tag == "Privacy" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void PopulateShortcuts()
+    {
+        ShortcutRowsPanel.Children.Clear();
+        foreach (var res in _island.LastHotkeyResults)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new TextBlock { Text = res.Binding.ActionName, Width = 170, VerticalAlignment = VerticalAlignment.Center });
+            var box = new TextBox { Text = res.Binding.DisplayText, Width = 150 };
+            var applyBtn = new Button { Content = "Apply" };
+            var status = new TextBlock
+            {
+                Text = res.Succeeded ? "Active" : (res.ConflictMessage ?? "Conflict"),
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 11
+            };
+
+            var binding = res.Binding;
+            applyBtn.Click += async (_, _) =>
+            {
+                if (!GlobalHotkeyManager.TryParseShortcut(box.Text, binding.Id, binding.ActionName, out var updated) || updated is null)
+                {
+                    status.Text = "Use e.g. Alt+Space or Ctrl+Alt+K";
+                    return;
+                }
+                var reg = _island.Hotkeys.Register(updated);
+                status.Text = reg.Succeeded ? "Active" : (reg.ConflictMessage ?? "Conflict");
+                if (reg.Succeeded)
+                {
+                    await _services.Settings.SetAsync($"shortcut.{binding.ActionName}", updated.DisplayText);
+                }
+            };
+
+            row.Children.Add(box);
+            row.Children.Add(applyBtn);
+            row.Children.Add(status);
+            ShortcutRowsPanel.Children.Add(row);
+        }
+    }
+
+    private void PopulateSmartCopyTypes()
+    {
+        SmartCopyTypesPanel.Children.Clear();
+        foreach (var type in _services.SmartCopy.Engine.RuleTypes)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var toggle = new ToggleSwitch
+            {
+                Header = type,
+                IsOn = _services.SmartCopy.Engine.IsTypeEnabled(type),
+                Width = 180
+            };
+            var captured = type;
+            toggle.Toggled += async (_, _) =>
+            {
+                _services.SmartCopy.Engine.SetTypeEnabled(captured, toggle.IsOn);
+                await _services.Settings.SetAsync($"smartcopy.type.{captured}", toggle.IsOn.ToString());
+            };
+            row.Children.Add(toggle);
+
+            if (_services.SmartCopy.Engine.IsDemotedToDotOnly(type))
+            {
+                var restoreBtn = new Button { Content = "Restore from quiet dot" };
+                restoreBtn.Click += (_, _) =>
+                {
+                    _services.SmartCopy.Engine.RestoreType(captured);
+                    PopulateSmartCopyTypes();
+                };
+                row.Children.Add(restoreBtn);
+            }
+
+            SmartCopyTypesPanel.Children.Add(row);
+        }
+    }
+
+    private async Task PopulateBinAsync()
+    {
+        var deleted = await _services.Notes.ListBinAsync();
+        BinNotesPanel.Children.Clear();
+        if (deleted.Count == 0)
+        {
+            BinNotesPanel.Children.Add(new TextBlock { Text = "Bin is empty.", FontSize = 12 });
+            return;
+        }
+        foreach (var n in deleted)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(n.Title) ? "Untitled note" : n.Title, Width = 260, VerticalAlignment = VerticalAlignment.Center });
+            var restore = new Button { Content = "Restore" };
+            var id = n.Id;
+            restore.Click += async (_, _) =>
+            {
+                await _services.Notes.RestoreAsync(id);
+                await PopulateBinAsync();
+            };
+            row.Children.Add(restore);
+            BinNotesPanel.Children.Add(row);
+        }
+    }
+
+    private async void StartWithWindowsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var (_, msg) = await WindowsShellHelper.SetStartupEnabledAsync(StartWithWindowsToggle.IsOn);
+        StartupStatusText.Text = msg;
+    }
+
+    private async void MonitorModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || MonitorModeCombo.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+        await _services.Settings.SetAsync("general.monitor_mode", mode);
+        _island.ApplyDisplayPreferences(mode, null, HideFullScreenToggle.IsOn);
+    }
+
+    private async void HideFullScreenToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        await _services.Settings.SetAsync("general.hide_fullscreen", HideFullScreenToggle.IsOn.ToString());
+        var modeTag = (MonitorModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Primary";
+        _island.ApplyDisplayPreferences(modeTag, null, HideFullScreenToggle.IsOn);
+    }
+
+    private async void SongAlertsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _services.Media.ShowSongChangeAlerts = SongAlertsToggle.IsOn;
+        await _services.Settings.SetAsync("media.song_alerts", SongAlertsToggle.IsOn.ToString());
+    }
+
+    private async void RequestNotifAccess_Click(object sender, RoutedEventArgs e)
+    {
+        var state = await _services.Messages.RequestAccessAsync();
+        SettingsNotifStatusText.Text = $"Current Windows access: {state}";
+    }
+
+    private void OpenNotifSettings_Click(object sender, RoutedEventArgs e) =>
+        WindowsShellHelper.OpenMsSettingsUri("ms-settings:notifications");
+
+    private async void SettingsHideTextToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _services.Messages.HideMessageText = SettingsHideTextToggle.IsOn;
+        await _services.Settings.SetAsync("messages.hide_text", SettingsHideTextToggle.IsOn.ToString());
+    }
+
+    private async void SmartCopyMasterToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _services.SmartCopy.Engine.IsEnabled = SmartCopyMasterToggle.IsOn;
+        await _services.Settings.SetAsync("smartcopy.enabled", SmartCopyMasterToggle.IsOn.ToString());
+    }
+
+    private async void WatchStuckMinutesBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading || double.IsNaN(args.NewValue)) return;
+        await _services.Settings.SetAsync("watch.stuck_minutes", ((int)args.NewValue).ToString());
+    }
+
+    private async void ShelfClearDaysBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading || double.IsNaN(args.NewValue)) return;
+        await _services.Settings.SetAsync("shelf.clear_days", ((int)args.NewValue).ToString());
+    }
+
+    private async void ExportAllNotes_Click(object sender, RoutedEventArgs e)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-{DateTime.Now:yyyyMMdd}");
+        int count = await _services.Notes.ExportAllNotesAsync(dir);
+        _island.PublishToast("Notes Exported", $"Exported {count} notes.");
+        WindowsShellHelper.OpenFileOrFolder(dir);
+    }
+
+    private async void SaveAndTestKey_Click(object sender, RoutedEventArgs e)
+    {
+        var raw = ApiKeyBox.Password?.Trim();
+        if (!string.IsNullOrEmpty(raw))
+        {
+            _services.SaveApiKey(raw);
+            ApiKeyBox.Password = string.Empty;
+        }
+
+        ApiKeyStatusText.Text = "Testing key against Anthropic…";
+        var check = await _services.Ai.Provider.CheckKeyAsync(CancellationToken.None);
+        ApiKeyStatusText.Text = check.Message;
+    }
+
+    private void RemoveKey_Click(object sender, RoutedEventArgs e)
+    {
+        _services.RemoveApiKey();
+        ApiKeyStatusText.Text = "Key removed from Windows Credential Vault.";
+    }
+
+    private async void SaveAiPrefs_Click(object sender, RoutedEventArgs e)
+    {
+        await _services.Settings.SetAsync("ai.translate_language", TranslateLangBox.Text?.Trim() ?? "English");
+        await _services.Settings.SetAsync("ai.tone_sample_1", ToneSample1Box.Text ?? string.Empty);
+        await _services.Settings.SetAsync("ai.tone_sample_2", ToneSample2Box.Text ?? string.Empty);
+        ApiKeyStatusText.Text = "AI preferences saved.";
+    }
+
+    private void ExportLogs_Click(object sender, RoutedEventArgs e)
+    {
+        WindowsShellHelper.RevealInExplorer(_services.Logger.LogFilePath);
+    }
+
+    private async void DeleteEverything_Click(object sender, RoutedEventArgs e)
+    {
+        // SEC-8: Offer to export notes first; never touch original user files
+        var dialog = new ContentDialog
+        {
+            Title = "Delete all IslandApp data?",
+            Content = "This deletes your database, sticky notes, backups, saved copies, logs, and API key from this PC. Original files held on the shelf are never touched.",
+            PrimaryButtonText = "Export notes first & Delete",
+            SecondaryButtonText = "Delete without exporting",
+            CloseButtonText = "Cancel",
+            XamlRoot = Content.XamlRoot
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.None) return;
+
+        if (result == ContentDialogResult.Primary)
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"IslandNotes-Backup-{DateTime.Now:yyyyMMdd-HHmmss}");
+            await _services.Notes.ExportAllNotesAsync(dir);
+        }
+
+        // High #10: Close pinned windows, stop watches, erase off UI thread, and re-seed templates
+        _island.ResetTransientUiAfterErase();
+        _services.Watch.CancelAll();
+        _services.SmartCopy.StopCollectMode();
+        _services.EventQueue.ClearAll();
+
+        await Task.Run(() => _services.DataEraser.DeleteEverything(_services.LogsDirectory));
+        _services.RefreshApiKeyPresence();
+        await _services.Database.InitializeAsync();
+        await _services.Notes.InitializeAsync();
+        PrivacyActionStatusText.Text = "All local IslandApp data and API keys have been deleted.";
+    }
+}

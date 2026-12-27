@@ -1,0 +1,1 @@
+Split into separate tasks. Use a date only if stated or clearly implied, and mark implied dates as guessed. Today is {date}, {timezone}.
