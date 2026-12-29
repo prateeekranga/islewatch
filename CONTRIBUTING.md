@@ -11,7 +11,7 @@ dotnet run --project src\Islewatch.App\Islewatch.App.csproj -p:Platform=x64
 
 Quit Islewatch from its tray icon before you rebuild. A running copy locks the files.
 
-To build the MSIX package instead of the plain executable, add `-p:WindowsPackageType=MSIX`. Alerts for new messages and **Start with Windows** only work in the packaged build.
+To build the MSIX package instead of the plain executable, add `-p:WindowsPackageType=MSIX`. Alerts for new messages only work in the packaged build. **Start with Windows** needs it too, but does not work yet: the startup entry in `Package.appxmanifest` still has unfilled placeholders.
 
 ## Test
 

@@ -12,3 +12,9 @@ Notable changes to Islewatch. The format follows [Keep a Changelog](https://keep
 ### Added
 
 - The first feature set: Watch this, Smart copy, AI actions, search, music, messages, timers, sticky notes and the file shelf. See the [feature reference](docs/features.md).
+
+### Known problems
+
+- **Start with Windows** does not work yet, even in the packaged app.
+- A checklist note counts its ticked items wrongly, for example `1/1 done` when 3 of 6 are ticked.
+- The time left on a watch can appear twice in the same line.

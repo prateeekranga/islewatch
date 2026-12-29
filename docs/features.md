@@ -1,6 +1,6 @@
 # Feature reference
 
-What Islewatch does today, in detail. IDs such as `WAT-1` point to the requirement in the [product spec](PRD.md). For a short overview, see the [README](../README.md).
+What Islewatch does today, in detail. IDs such as `WAT-1` point to the requirement in the [product spec](PRD.md). For a short overview, see the [README](../README.md). Known problems are in the [changelog](../CHANGELOG.md).
 
 ## The notch (`SHL-1` to `SHL-10`, `MOT-1` to `MOT-5`)
 

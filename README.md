@@ -51,7 +51,7 @@ dotnet run --project src\Islewatch.App\Islewatch.App.csproj -p:Platform=x64
 
 A short tour opens the first time. To use the AI features, add an Anthropic API key under **Settings > AI**. Everything else works without one.
 
-Two things are off when you run from source this way, because Windows only allows them in a packaged app: alerts for new messages, and **Start with Windows**. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to build the package.
+Alerts for new messages are off when you run from source this way, because Windows only allows them in a packaged app. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to build the package. The [changelog](CHANGELOG.md) lists known problems.
 
 ## Using the notch
 
