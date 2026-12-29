@@ -1,4 +1,4 @@
-name: Islewatch Windows CI
+name: CI
 
 on:
   push:
@@ -6,25 +6,31 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build-test-perf:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Build solution (x64)
         run: dotnet build Islewatch.sln -c Release -p:Platform=x64
 
-      - name: Run unit tests, Windows integration tests & AI eval checks
-        run: |
-          dotnet test tests/Islewatch.Core.Tests/Islewatch.Core.Tests.csproj -c Release --verbosity normal
-          dotnet test tests/Islewatch.Windows.Tests/Islewatch.Windows.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
-          dotnet test tests/Islewatch.Ai.Evals/Islewatch.Ai.Evals.csproj -c Release --verbosity normal
+      - name: Test logic and storage
+        run: dotnet test tests/Islewatch.Core.Tests/Islewatch.Core.Tests.csproj -c Release --verbosity normal
 
-      - name: Run PerfProbe performance gate
+      - name: Test against Windows
+        run: dotnet test tests/Islewatch.Windows.Tests/Islewatch.Windows.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
+
+      - name: Check AI prompts and guards
+        run: dotnet test tests/Islewatch.Ai.Evals/Islewatch.Ai.Evals.csproj -c Release --verbosity normal
+
+      - name: Check speed and memory targets
         run: dotnet run --project tools/PerfProbe/PerfProbe.csproj -c Release
