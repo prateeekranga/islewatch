@@ -7,8 +7,8 @@ namespace Islewatch.Ai.Evals;
 /// <summary>
 /// PRD §13.3 AI Evaluation Suite (20 real cases per task across all 6 categories:
 /// Rewrite, Reply, Brain Dump, Screenshot Table, Web Answer, and Hostile Prompt Injection = 120 cases).
-/// Validates prompt construction, SEC-3 isolation, gap/citation guards, and cost/routing invariants offline;
-/// runs full live Anthropic accuracy gates automatically when ANTHROPIC_API_KEY is present in CI.
+/// Validates prompt construction, SEC-3 isolation, gap/citation guards, and cost/routing invariants offline.
+/// It never calls the live API, so it does not measure answer quality.
 /// </summary>
 public sealed class AiPromptAndEvalSuiteTests
 {

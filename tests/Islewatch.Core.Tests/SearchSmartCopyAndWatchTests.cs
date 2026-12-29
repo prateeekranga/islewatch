@@ -105,7 +105,7 @@ public sealed class SearchSmartCopyAndWatchTests
         var negatives = new List<string>
         {
             "hello", "ok", "thanks!", "42", "2026", "meeting notes", "fix bug", "todo list",
-            "build succeeded", "prateek", "island app", "hello world", "let's talk later",
+            "build succeeded", "good morning", "island app", "hello world", "let's talk later",
             "123456", "000000000000", "item1, item2", "not a url http://", "just a short sentence."
         };
         for (int i = 0; i < 52; i++)
