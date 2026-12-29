@@ -5,7 +5,7 @@
 <h1 align="center">Islewatch</h1>
 
 <p align="center">
-  A small black pill at the top of your Windows 11 screen<br>
+  A small black notch at the top of your Windows 11 screen<br>
   that keeps track of your work, so you don't have to.
 </p>
 
@@ -23,7 +23,7 @@ Say it out loud: *I'll watch.* Draw a box around a download, an export or a buil
 | **Search** | Apps, files, notes, Windows settings and open windows in one box, plus an offline calculator (`15% of 2400`, `72 F in C`). |
 | **Music, messages, timers** | See what is playing and control it, read notifications from other apps, and start a timer by typing `10 min tea`. |
 | **Sticky notes** | Text, checklist, code and source notes. Pin them to the desktop, search them, export them as Markdown. |
-| **File shelf** | Drag files onto the pill to hold them, then drag them out somewhere else. Your originals stay where they are unless you hold `Shift` to move them. |
+| **File shelf** | Drag files onto the notch to hold them, then drag them out somewhere else. Your originals stay where they are unless you hold `Shift` to move them. |
 
 The [feature reference](docs/features.md) lists everything in detail.
 
@@ -41,7 +41,7 @@ A short tour opens the first time. To use the AI features, add an Anthropic API 
 
 Two things are off when you run from source this way, because Windows only allows them in a packaged app: alerts for new messages, and **Start with Windows**. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to build the package.
 
-## Using the pill
+## Using the notch
 
 Hover to peek, click to open, or drag a file onto it. These shortcuts work anywhere:
 
@@ -84,7 +84,7 @@ tools/
 docs/                   Product spec, feature reference and design decisions
 ```
 
-In the code, "the island" means the pill on screen, which is why types have names like `IslandWindow` and `IslandState`.
+In the code, "the island" means the notch on screen, which is why types have names like `IslandWindow` and `IslandState`.
 
 ## Contributing
 

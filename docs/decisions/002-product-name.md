@@ -8,7 +8,7 @@
 
 The product is called **Islewatch**. The solution, projects, namespaces, executable and data folder all use it.
 
-Code keeps the word "Island" where it means the pill on screen, for example `IslandWindow` and `IslandState`. That is the spec's word for the interface element, not the product.
+Code keeps the word "Island" where it means the notch on screen, for example `IslandWindow` and `IslandState`. That is the spec's word for the interface element, not the product.
 
 ## Why this name
 

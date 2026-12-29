@@ -148,7 +148,7 @@ public sealed partial class IslandWindow : Window
         _clipboardReader = new ClipboardPrivacyReader(hwnd);
         _services.SmartCopy.AttachClipboardReader(_clipboardReader);
 
-        _animator = new IslandSpringAnimator(PillClipHost, PillRimOverlayHost);
+        _animator = new IslandSpringAnimator(PillClipHost, PillRimOverlayHost, NotchFlareHost);
         _animator.AnimationSettled += OnSpringAnimationSettled;
 
         // Setup Tray icon bitmap from Assets/AppIcon.ico
@@ -303,10 +303,7 @@ public sealed partial class IslandWindow : Window
         _panelOpacity = Math.Clamp(panelOpacity, 0.55, 1.0);
         _useDynamicAccent = useDynamicAccent;
         _animator.ForceReducedMotion = forceReducedMotion;
-        if (_services.StateMachine.CurrentState == IslandState.Panel && !IsHighContrastEnabled())
-        {
-            PillSurfaceBackdrop.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(_panelOpacity * 255), 0x0B, 0x0B, 0x0D));
-        }
+        ApplySurface(_services.StateMachine.CurrentState);
         UpdateSoundWaveRunningState();
     }
 
@@ -438,9 +435,9 @@ public sealed partial class IslandWindow : Window
         var (x, y, w, h) = MonitorService.ComputeCanvasRectPx(
             monitor,
             IslandSpringAnimator.CanvasWidthDip,
-            IslandSpringAnimator.CanvasHeightDip,
-            IslandMetrics.TopMarginPx);
+            IslandSpringAnimator.CanvasHeightDip);
         _interop.MoveAndSize(x, y, w, h);
+        _animator.SetScale(_currentDpiScale);
 
         var m = _services.StateMachine.CurrentMetrics;
         _interop.UpdatePillHitRegion(IslandSpringAnimator.CanvasWidthDip, m.Width, m.Height, m.CornerRadius, _currentDpiScale);
@@ -569,7 +566,7 @@ public sealed partial class IslandWindow : Window
                 Math.Max(prevMetrics.Height, transition.TargetMetrics.Height),
                 transition.TargetMetrics.CornerRadius,
                 _currentDpiScale,
-                extraOvershootPx: 16);
+                overshootDip: 20);
         }
 
         // Fix #1: Gate focus acquisition, SelectAll(), backdrop swap, and CrossFade strictly on actual state change!
@@ -595,12 +592,7 @@ public sealed partial class IslandWindow : Window
                 _foregroundWhenUnfocusedPanelOpened = OverlayWindowInterop.GetForegroundWindowHandle();
             }
 
-            if (!IsHighContrastEnabled())
-            {
-                PillSurfaceBackdrop.Background = transition.To == IslandState.Panel
-                    ? new SolidColorBrush(Color.FromArgb((byte)Math.Round(_panelOpacity * 255), 0x0B, 0x0B, 0x0D))
-                    : (Brush)Application.Current.Resources["SurfaceRestBrush"];
-            }
+            ApplySurface(transition.To);
 
             var nextView = ViewForState(transition.To);
             if (!ReferenceEquals(_activeView, nextView))
@@ -665,8 +657,7 @@ public sealed partial class IslandWindow : Window
                 current.Width,
                 current.Height,
                 current.CornerRadius,
-                _currentDpiScale,
-                extraOvershootPx: 0);
+                _currentDpiScale);
         });
     }
 
@@ -1086,11 +1077,22 @@ public sealed partial class IslandWindow : Window
         catch { return false; }
     }
 
+    private void ApplySurface(IslandState state)
+    {
+        var brush = IsHighContrastEnabled()
+            ? (SolidColorBrush)Application.Current.Resources["SystemControlBackgroundChromeBlackHighBrush"]
+            : state == IslandState.Panel
+                ? new SolidColorBrush(Color.FromArgb((byte)Math.Round(_panelOpacity * 255), 0x0B, 0x0B, 0x0D))
+                : (SolidColorBrush)Application.Current.Resources["SurfaceRestBrush"];
+        PillSurfaceBackdrop.Background = brush;
+        _animator.SetSurfaceColor(brush.Color);
+    }
+
     private void ApplyHighContrastIfNeeded()
     {
+        ApplySurface(_services.StateMachine.CurrentState);
         if (IsHighContrastEnabled())
         {
-            PillSurfaceBackdrop.Background = (Brush)Application.Current.Resources["SystemControlBackgroundChromeBlackHighBrush"];
             _animator.SetRimColor(Colors.White, 1.5f);
         }
         else

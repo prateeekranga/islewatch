@@ -11,22 +11,33 @@ namespace Islewatch.App.Motion;
 
 /// <summary>
 /// GPU-accelerated Composition spring animator implementing PRD §5.2 (MOT-1..MOT-5):
-/// - Decoupled rounded-rect clip aperture so text NEVER stretches while morphing (MOT-2)
+/// - Decoupled clip aperture so text NEVER stretches while morphing (MOT-2)
+/// - Notch shape: the rounded rectangle starts above the screen edge, so only its bottom corners show, and two
+///   small flares join its sides to the edge
 /// - Monotonic generation counter prevents stale batch callbacks from clipping mid-flight expansions (MOT-1)
-/// - GPU ShapeVisual rim border synced to the exact animated pill geometry (visible in normal + High Contrast)
+/// - GPU ShapeVisual rim border synced to the exact animated geometry (visible in normal + High Contrast)
 /// - GPU Composition sound wave animation (zero UI-thread layout churn, stops on pause/hidden/battery saver)
 /// </summary>
 public sealed class IslandSpringAnimator
 {
     public const float CanvasWidthDip = 760f;
     public const float CanvasHeightDip = 500f;
+    private const float FlareDip = (float)IslandMetrics.FlareRadius;
+    private const float HiddenTopDip = 48f; // must be larger than every corner radius
+
+    // Both sides land on whole pixels, so there is never a visible seam between the body and its flares.
+    private const string LeftEdge = "(Round((canvasW - shape.Size.X) * 0.5 * shape.Scale) / shape.Scale)";
+    private const string RightEdge = "(Round((canvasW + shape.Size.X) * 0.5 * shape.Scale) / shape.Scale)";
 
     private readonly UIElement _clipHost;
     private readonly Visual _clipHostVisual;
     private readonly Compositor _compositor;
+    private readonly CompositionPropertySet _shape; // the springs drive this; the clip, rim and flares follow it
     private readonly CompositionRoundedRectangleGeometry _pillGeometry;
     private readonly CompositionSpriteShape _rimShape;
+    private readonly List<(CompositionSpriteShape Shape, CompositionEllipseGeometry Arc)> _flareRims = [];
     private readonly CompositionColorBrush _rimBrush;
+    private readonly CompositionColorBrush _surfaceBrush;
     private readonly UISettings _uiSettings = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
@@ -39,34 +50,83 @@ public sealed class IslandSpringAnimator
 
     public event Action<IslandMetrics>? AnimationSettled;
 
-    public IslandSpringAnimator(UIElement clipHost, UIElement rimOverlayHost)
+    public IslandSpringAnimator(UIElement clipHost, UIElement rimOverlayHost, UIElement flareHost)
     {
         _clipHost = clipHost;
         _clipHostVisual = ElementCompositionPreview.GetElementVisual(_clipHost);
         _compositor = _clipHostVisual.Compositor;
 
-        _pillGeometry = _compositor.CreateRoundedRectangleGeometry();
-        _pillGeometry.Size = new Vector2((float)_currentMetrics.Width, (float)_currentMetrics.Height);
-        _pillGeometry.CornerRadius = new Vector2((float)_currentMetrics.CornerRadius, (float)_currentMetrics.CornerRadius);
+        _shape = _compositor.CreatePropertySet();
+        _shape.InsertVector2("Size", new Vector2((float)_currentMetrics.Width, (float)_currentMetrics.Height));
+        _shape.InsertScalar("Scale", 1f);
 
-        // Bind horizontal centering mathematically on the GPU so expansion stays dead-center with zero phase lag
-        var centerExpr = _compositor.CreateExpressionAnimation("Vector2((canvasW - geom.Size.X) * 0.5f, 0.0f)");
-        centerExpr.SetScalarParameter("canvasW", CanvasWidthDip);
-        centerExpr.SetReferenceParameter("geom", _pillGeometry);
-        _pillGeometry.StartAnimation("Offset", centerExpr);
+        // Bind position and size mathematically on the GPU so expansion stays dead-center with zero phase lag
+        _pillGeometry = _compositor.CreateRoundedRectangleGeometry();
+        _pillGeometry.CornerRadius = new Vector2((float)_currentMetrics.CornerRadius);
+        FollowShape(_pillGeometry, "Offset", $"Vector2({LeftEdge}, -hiddenTop)");
+        FollowShape(_pillGeometry, "Size", $"Vector2({RightEdge} - {LeftEdge}, shape.Size.Y + hiddenTop)");
 
         _clipHostVisual.Clip = _compositor.CreateGeometricClip(_pillGeometry);
 
-        // Crisp 1px pill rim border rendered directly on the GPU using the exact same animated geometry
-        _rimBrush = _compositor.CreateColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
+        // Crisp rim border rendered directly on the GPU using the exact same animated geometry. It starts below the
+        // flares, which carry the rim on to the screen edge themselves.
+        _rimBrush = _compositor.CreateColorBrush();
         _rimShape = _compositor.CreateSpriteShape(_pillGeometry);
         _rimShape.StrokeBrush = _rimBrush;
-        _rimShape.StrokeThickness = 1.0f;
+        _rimShape.Offset = new Vector2(0f, -FlareDip);
 
         var shapeVisual = _compositor.CreateShapeVisual();
-        shapeVisual.Size = new Vector2(CanvasWidthDip, CanvasHeightDip);
+        shapeVisual.Offset = new Vector3(0f, FlareDip, 0f);
+        shapeVisual.Size = new Vector2(CanvasWidthDip, CanvasHeightDip - FlareDip);
         shapeVisual.Shapes.Add(_rimShape);
         ElementCompositionPreview.SetElementChildVisual(rimOverlayHost, shapeVisual);
+
+        _surfaceBrush = _compositor.CreateColorBrush();
+        var leftFlare = CreateFlare(circleCenterX: 0f);
+        var rightFlare = CreateFlare(circleCenterX: FlareDip);
+        FollowShape(leftFlare, "Offset", $"Vector3({LeftEdge} - flare, 0, 0)");
+        FollowShape(rightFlare, "Offset", $"Vector3({RightEdge}, 0, 0)");
+
+        var flares = _compositor.CreateContainerVisual();
+        flares.Children.InsertAtTop(leftFlare);
+        flares.Children.InsertAtTop(rightFlare);
+        ElementCompositionPreview.SetElementChildVisual(flareHost, flares);
+    }
+
+    private void FollowShape(CompositionObject target, string property, string expression)
+    {
+        var follow = _compositor.CreateExpressionAnimation(expression);
+        follow.SetReferenceParameter("shape", _shape);
+        follow.SetScalarParameter("canvasW", CanvasWidthDip);
+        follow.SetScalarParameter("hiddenTop", HiddenTopDip);
+        follow.SetScalarParameter("flare", FlareDip);
+        target.StartAnimation(property, follow);
+    }
+
+    /// <summary>
+    /// A square with a quarter circle cut out of it. Composition shapes cannot be subtracted from each other, so it is
+    /// drawn as a thick ring around that circle, and the edges of the visual cut off the rest.
+    /// </summary>
+    private ShapeVisual CreateFlare(float circleCenterX)
+    {
+        var visual = _compositor.CreateShapeVisual();
+        visual.Size = new Vector2(FlareDip);
+
+        var ring = _compositor.CreateEllipseGeometry();
+        ring.Center = new Vector2(circleCenterX, FlareDip);
+        ring.Radius = new Vector2(FlareDip * 1.25f);
+        var fill = _compositor.CreateSpriteShape(ring);
+        fill.StrokeBrush = _surfaceBrush;
+        fill.StrokeThickness = FlareDip * 0.5f;
+        visual.Shapes.Add(fill);
+
+        var arc = _compositor.CreateEllipseGeometry();
+        arc.Center = ring.Center;
+        var rim = _compositor.CreateSpriteShape(arc);
+        rim.StrokeBrush = _rimBrush;
+        visual.Shapes.Add(rim);
+        _flareRims.Add((rim, arc));
+        return visual;
     }
 
     public bool ForceReducedMotion
@@ -81,7 +141,18 @@ public sealed class IslandSpringAnimator
     {
         _rimBrush.Color = color;
         _rimShape.StrokeThickness = thickness;
+        foreach (var (shape, arc) in _flareRims)
+        {
+            // The clip hides the outer half of the body's rim, so the flares draw only the inner half.
+            shape.StrokeThickness = thickness * 0.5f;
+            arc.Radius = new Vector2(FlareDip + (thickness * 0.25f));
+        }
     }
+
+    /// <summary>Must match the background behind the content, so the flares and the body read as one shape.</summary>
+    public void SetSurfaceColor(Color color) => _surfaceBrush.Color = color;
+
+    public void SetScale(double dpiScale) => _shape.InsertScalar("Scale", (float)dpiScale);
 
     /// <summary>
     /// Redirects the running spring smoothly from its current in-flight velocity to target metrics (MOT-1).
@@ -98,9 +169,9 @@ public sealed class IslandSpringAnimator
 
         if (IsReducedMotion)
         {
-            _pillGeometry.StopAnimation("Size");
+            _shape.StopAnimation("Size");
             _pillGeometry.StopAnimation("CornerRadius");
-            _pillGeometry.Size = targetSize;
+            _shape.InsertVector2("Size", targetSize);
             _pillGeometry.CornerRadius = targetRadius;
             AnimationSettled?.Invoke(target);
             return;
@@ -131,7 +202,7 @@ public sealed class IslandSpringAnimator
             DeferDispose(batch);
         }
         batch.Completed += OnBatchCompleted;
-        _pillGeometry.StartAnimation("Size", sizeSpring);
+        _shape.StartAnimation("Size", sizeSpring);
         _pillGeometry.StartAnimation("CornerRadius", radiusSpring);
         batch.End();
     }

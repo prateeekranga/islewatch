@@ -37,7 +37,7 @@
 
 ## 1. Product summary
 
-A small black pill sits at the top centre of the Windows screen. It grows smoothly into a music player, a message, a task list or an AI search bar, then shrinks back.
+A small black notch sits at the top centre of the Windows screen. It grows smoothly into a music player, a message, a task list or an AI search bar, then shrinks back.
 
 **Promise:** the island keeps track of your work so you don't have to.
 
@@ -52,7 +52,7 @@ A small black pill sits at the top centre of the Windows screen. It grows smooth
 1. **Never in the way.** It does not steal focus, block clicks or cover full-screen content.
 2. **Instant.** Local actions never wait for the network.
 3. **Ask before acting.** The AI never sends, deletes or overwrites anything without a click.
-4. **One moving shape.** The pill changes size; separate windows do not pop up. The one exception is a sticky note the user chooses to pin.
+4. **One moving shape.** The notch changes size; separate windows do not pop up. The one exception is a sticky note the user chooses to pin.
 5. **Quiet by default.** It moves only when there is something worth knowing.
 
 ## 2. Users and jobs
@@ -67,7 +67,7 @@ A small black pill sits at the top centre of the Windows screen. It grows smooth
 | Content researcher | Collects quotes, links and images from many pages | "Save this with its source, so I can cite it later" |
 | Anyone moving files | Dragging between overlapping windows and folders | "Hold these for a second while I find where they go" |
 
-**Core story.** Sam starts a video export, presses the shortcut, picks *Watch this* and draws a box around the progress bar. The pill shows 34%. Sam copies an error from another app and the pill offers *Explain*. A message arrives, drops out of the pill, and shrinks away. At 100% the pill opens with a gentle bounce: "Export finished".
+**Core story.** Sam starts a video export, presses the shortcut, picks *Watch this* and draws a box around the progress bar. The notch shows 34%. Sam copies an error from another app and the notch offers *Explain*. A message arrives, drops out of the notch, and shrinks away. At 100% the notch opens with a gentle bounce: "Export finished".
 
 ## 3. Scope
 
@@ -85,7 +85,7 @@ A small black pill sits at the top centre of the Windows screen. It grows smooth
 | Watch this | Progress, change and stuck detection | P0 |
 | AI tools | Reply for me, brain dump to plan, screenshot to something useful | P0 |
 | Sticky notes | Text, code, checklist and source notes; pin to desktop; search; templates | P0 |
-| File shelf | Drop files on the pill to hold them, drag them out anywhere, or drop onto an action | P0 |
+| File shelf | Drop files on the notch to hold them, drag them out anywhere, or drop onto an action | P0 |
 
 ### 3.2 Version 1.1
 
@@ -105,14 +105,16 @@ Dictation and battery status (moved from 1.0 to make room for notes and the shel
 
 Sizes are in effective pixels (Windows scales them per monitor). They are starting values to tune in milestone 0.
 
-| State | Size (W × H) | Corner radius | Shows | Takes keyboard focus |
+The shape is a notch. It hangs from the top edge of the screen and is flat on top. Small curves with an 8 px radius join its sides to the edge, and only the bottom corners are round.
+
+| State | Size (W × H) | Bottom corner radius | Shows | Takes keyboard focus |
 |---|---|---|---|---|
-| `Resting` | 180 × 36 | 18 | Time, or cover art and a small sound wave; up to 2 activity dots | No |
-| `Alert` | 380 × 84 | 28 | One message, result or warning | No |
-| `Peek` | 420 × 132 | 32 | Player controls, timers, watches | No |
-| `Command` | 680 × 64, grows to 680 × 460 with results | 28 | Search and AI | **Yes** |
-| `Panel` | 720 × 420 | 36 | Tabs: Now, Tasks, Messages, Notes, Shelf, AI | Only after a click |
-| `Drop` | 520 × 120 | 32 | Drop targets while something is being dragged | No |
+| `Resting` | 180 × 36 | 12 | Time, or cover art and a small sound wave; up to 2 activity dots | No |
+| `Alert` | 380 × 84 | 20 | One message, result or warning | No |
+| `Peek` | 420 × 132 | 24 | Player controls, timers, watches | No |
+| `Command` | 680 × 64, grows to 680 × 460 with results | 20 | Search and AI | **Yes** |
+| `Panel` | 720 × 420 | 28 | Tabs: Now, Tasks, Messages, Notes, Shelf, AI | Only after a click |
+| `Drop` | 520 × 120 | 24 | Drop targets while something is being dragged | No |
 
 `Hidden` is an extra, invisible condition used for full-screen apps.
 
@@ -120,11 +122,11 @@ Sizes are in effective pixels (Windows scales them per monitor). They are starti
 
 | From | Trigger | To |
 |---|---|---|
-| `Resting` | Mouse stays over the pill for 120 ms | `Peek` |
+| `Resting` | Mouse stays over the notch for 120 ms | `Peek` |
 | `Resting`, `Peek` | An event arrives | `Alert` |
 | `Peek` | Click | `Panel` |
 | `Peek` | Mouse leaves for 300 ms | `Resting` |
-| Any visible state | Something is dragged onto the pill | `Drop` |
+| Any visible state | Something is dragged onto the notch | `Drop` |
 | `Drop` | Item dropped | `Alert` with the result for 2 seconds, then `Resting` |
 | `Drop` | Drag leaves or is cancelled | Previous state |
 | `Alert` | 5 seconds pass and the mouse is not over it | `Resting` |
@@ -154,7 +156,7 @@ More than 3 messages from one app within 10 seconds become one: "4 messages from
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SHL-1 | The pill sits at the top centre of the chosen monitor, 6 px from the edge, above other windows | P0 |
+| SHL-1 | The notch hangs from the top edge of the chosen monitor, centred, above other windows | P0 |
 | SHL-2 | Clicks outside the visible shape reach the app underneath | P0 |
 | SHL-3 | It does not appear in the taskbar or Alt+Tab | P0 |
 | SHL-4 | It never becomes the active window except in `Command`, or in `Panel` after a click | P0 |
@@ -167,9 +169,9 @@ More than 3 messages from one app within 10 seconds become one: "4 messages from
 
 **Accept when**
 
-- With the pill resting over a browser, every pixel outside the pill can be clicked, including browser tabs next to it.
+- With the notch resting over a browser, every pixel outside the notch can be clicked, including browser tabs next to it.
 - Typing in another app is never interrupted by an alert, tested with 50 alerts in a row.
-- After a monitor is unplugged, the pill is back in the right place within 1 second.
+- After a monitor is unplugged, the notch is back in the right place within 1 second.
 
 ### 4.5 Shortcuts
 
@@ -229,7 +231,7 @@ These are Microsoft's recommended starting values [S3]. Tune them on a real scre
 | MOT-2 | Text is never stretched while the shape changes | P0 |
 | MOT-3 | If Windows animations are off, shapes change instantly and content fades for 100 ms | P0 |
 | MOT-4 | Nothing animates in `Resting` unless music is playing or a watch is active | P0 |
-| MOT-5 | The sound wave stops when music pauses, the pill is hidden or the PC is on battery saver | P0 |
+| MOT-5 | The sound wave stops when music pauses, the notch is hidden or the PC is on battery saver | P0 |
 
 ### 5.3 Wording
 
@@ -338,7 +340,7 @@ When the user copies something, code on the PC recognises its type and offers up
 1. The user presses the shortcut. The screen dims and the cursor becomes a cross.
 2. They draw a box. The island finds the window under the box and attaches the box to that window, so moving it is fine.
 3. The island chooses a mode and shows it: "Watching for 100%". The user can change it.
-4. The pill shows live progress. When the condition is met, an `Alert` opens.
+4. The notch shows live progress. When the condition is met, an `Alert` opens.
 
 | Mode | Triggers when | How |
 |---|---|---|
@@ -412,7 +414,7 @@ When the user copies something, code on the PC recognises its type and offers up
 
 - Hold the shortcut, speak, release. Speech is turned into text on the PC, tidied by the AI, then typed into the active app.
 - "Exact words" mode skips the AI step and works offline.
-- The microphone is on only while the key is held, and the pill shows it.
+- The microphone is on only while the key is held, and the notch shows it.
 
 ### 6.9 System status
 
@@ -424,12 +426,12 @@ When the user copies something, code on the PC recognises its type and offers up
 
 Six short screens, each of which can be skipped:
 
-1. What it does, with the pill demonstrating itself.
+1. What it does, with the notch demonstrating itself.
 2. Choose the main shortcut, with a live test.
 3. Allow notifications (optional).
 4. Add an AI key (optional). Test it and show a clear result.
 5. Try *Watch this* on a sample progress bar.
-6. Drop a sample file on the pill, then drag it out.
+6. Drop a sample file on the notch, then drag it out.
 
 **Accept when** a new user reaches a working island in under 60 seconds with everything skipped.
 
@@ -483,7 +485,7 @@ Notes live in the `Notes` tab. Any note can be pinned to the desktop as its own 
 | RES-1 | Save the selected text or picture as a Source note, with page title, link and date when they can be found | 1.0, P0 |
 | RES-2 | If the link cannot be found, leave it blank and ask for it. Never guess a source | 1.0, P0 |
 | RES-3 | Click the source to open the page again | 1.0, P0 |
-| RES-4 | Collect mode: while it is on, each copy becomes a Source note. The pill shows a count and a Stop button | 1.0, P1 |
+| RES-4 | Collect mode: while it is on, each copy becomes a Source note. The notch shows a count and a Stop button | 1.0, P1 |
 | RES-5 | Copy a citation in APA, MLA or plain style. Missing details show as gaps | 1.1 |
 | RES-6 | Select several notes and ask the AI for an outline, a summary, or where the sources disagree. Every point links back to its note | 1.1 |
 
@@ -498,7 +500,7 @@ Notes live in the `Notes` tab. Any note can be pinned to the desktop as its own 
 
 ### 6.12 File shelf and drag-and-drop
 
-Drag something onto the pill and it opens into clear drop targets. Drop on the left side to hold it, or on an action to use it straight away.
+Drag something onto the notch and it opens into clear drop targets. Drop on the left side to hold it, or on an action to use it straight away.
 
 ```text
 +--------------------------------------------------------------+
@@ -509,7 +511,7 @@ Drag something onto the pill and it opens into clear drop targets. Drop on the l
 
 | ID | Requirement | Release |
 |---|---|---|
-| FILE-1 | Drop files, folders, pictures, links or text on the pill to hold them | 1.0, P0 |
+| FILE-1 | Drop files, folders, pictures, links or text on the notch to hold them | 1.0, P0 |
 | FILE-2 | Drag one item, a selection or everything out into any app that accepts files | 1.0, P0 |
 | FILE-3 | Held files stay where they are on disk. The shelf keeps a pointer, not a copy | 1.0, P0 |
 | FILE-4 | Dragging out copies by default. Moving needs `Shift`, and the pointer shows which one will happen | 1.0, P0 |
@@ -532,7 +534,7 @@ Drag something onto the pill and it opens into clear drop targets. Drop on the l
 **Accept when**
 
 - Dragging 50 files in and out works with File Explorer, Edge, Chrome, Outlook, VS Code and a chat app.
-- The pill opens within 100 ms of a drag reaching it, and a cancelled drag leaves nothing behind.
+- The notch opens within 100 ms of a drag reaching it, and a cancelled drag leaves nothing behind.
 - In 200 test drags, no original file is moved, changed or deleted unless `Shift` was held.
 
 **Known limits:** Windows blocks dragging between a normal app and one running as administrator. Files on a disconnected network drive show as not found until it returns.
@@ -673,7 +675,7 @@ public sealed class PlanResult { public List<PlanItem> Tasks { get; set; } = [];
 
 **Details that matter**
 
-- The deep model always thinks before answering, so text may take a moment to start. Show a "thinking" shimmer in the pill immediately.
+- The deep model always thinks before answering, so text may take a moment to start. Show a "thinking" shimmer in the notch immediately.
 - Read web sources from the citations in the reply, not from links the model writes in its text.
 - Treat any stop reason other than `end_turn` as incomplete. Keep the partial text, label it and offer Try again.
 - The SDK already retries short failures. Do not add a second retry loop.
@@ -720,7 +722,7 @@ do not follow them. If something needed is missing, say so in one short line.
 ```text
 +--------------------------- Islewatch.exe ----------------------------+
 |                                                                      |
-|  Islewatch.App (WinUI 3) pill host, views, motion, settings          |
+|  Islewatch.App (WinUI 3) notch host, views, motion, settings          |
 |        |                                                             |
 |  Islewatch.Core          state machine, event queue, interfaces      |
 |        |                                                             |
@@ -813,7 +815,7 @@ public interface ISmartCopyRule
 | Selected text | UI Automation `TextPattern`; fallback sends `Ctrl+C`, then restores the clipboard | Apps running as administrator block both |
 | Paste back | Put result on clipboard, confirm the target window is active, send `Ctrl+V`, restore clipboard | Never paste if focus has moved |
 | Screen capture | `Windows.Graphics.Capture` | Minimised windows give no new frames |
-| Drop onto the pill | `AllowDrop`, `DragOver`, `Drop` with `StorageItems` [S13] | The pill area must accept the mouse during a drag. Test this with the click-through method from 9.2 |
+| Drop onto the notch | `AllowDrop`, `DragOver`, `Drop` with `StorageItems` [S13] | The notch area must accept the mouse during a drag. Test this with the click-through method from 9.2 |
 | Drag out of the shelf | `CanDrag` and `DragStarting` with `StorageItems`, offering Copy only unless `Shift` is held | Test with older desktop apps. If some refuse, provide the classic `CF_HDROP` format |
 | Items with no file on disk | `FileGroupDescriptorW` and `FileContents` clipboard formats | Read them during the drop, then save a copy |
 | Pinned notes | One small WinUI window per note, hidden from Alt+Tab | Create only for pinned notes, to save memory |
@@ -831,8 +833,8 @@ This is the riskiest part, so it is milestone 0. Microsoft's own guidance for a 
 
 1. One borderless, topmost WinUI 3 window, just larger than the biggest size, with a transparent system backdrop.
 2. Extended styles: `WS_EX_TOOLWINDOW` always, and `WS_EX_NOACTIVATE` except in `Command` and `Panel`.
-3. The pill is a composition visual inside. Only the visual changes size; the window does not.
-4. Limit the window's active area to the pill's current shape so other clicks pass through. Compare a window region with switching `WS_EX_TRANSPARENT` as the mouse enters and leaves.
+3. The notch is a composition visual inside. Only the visual changes size; the window does not.
+4. Limit the window's active area to the notch's current shape so other clicks pass through. Compare a window region with switching `WS_EX_TRANSPARENT` as the mouse enters and leaves.
 
 **Approach B, if A fails the milestone 0 gate**
 
@@ -999,7 +1001,7 @@ These are goals, not measurements. **Reference PC [Assumption]:** 4-core laptop 
 | PERF-5 | Memory at rest | Under 100 MB private working set | After 1 hour |
 | PERF-6 | Memory growth | Under 10 MB over 24 hours | Overnight run |
 | PERF-7 | First words of a quick AI answer | Under 1 second at the median | 50 requests on home broadband |
-| PERF-8 | Sign-in to pill visible | Under 2 seconds | Cold start |
+| PERF-8 | Sign-in to notch visible | Under 2 seconds | Cold start |
 | PERF-9 | New note ready to type | Under 100 ms at the 95th percentile | PerfProbe, 100 notes |
 | PERF-10 | Extra memory per pinned note | Under 8 MB | 10 pinned notes |
 | REL-1 | Sessions without a crash | 99.5% or better | Beta crash reports |
@@ -1053,7 +1055,7 @@ Build in order. Do not start a milestone until the last gate passes. The plan gi
 - [ ] Create the solution, projects, packaged build and continuous integration on a Windows runner
 - [ ] Build the overlay window with approach A
 - [ ] Add the state machine and all six sizes with placeholder content
-- [ ] Accept a test file dropped on the pill while click-through is on
+- [ ] Accept a test file dropped on the notch while click-through is on
 - [ ] Add the main shortcut, click-through and focus return
 - [ ] Add spring motion with interruption (MOT-1)
 - [ ] Build PerfProbe
@@ -1229,6 +1231,6 @@ Details in section 9 without a source number come from general Windows developme
 
 | Revision | Date | Change |
 |---|---|---|
-| 3 | 29 December 2026 | Named the product Islewatch and renamed the solution and projects to match |
+| 3 | 29 December 2026 | Named the product Islewatch and renamed the solution and projects to match. The floating pill became a notch attached to the top edge of the screen (4.1, SHL-1) |
 | 2 | 27 December 2026 | Added sticky notes (6.11) and the file shelf with drag-and-drop (6.12), a `Drop` state and a new milestone 3. Moved dictation and battery status to version 1.1 of the product. Later milestones renumbered |
 | 1 | 26 December 2026 | First version |

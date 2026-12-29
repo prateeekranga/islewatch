@@ -12,13 +12,13 @@ public sealed class StateMachineAndEventQueueTests
     [Fact]
     public void StateMetrics_MatchPrdSection41()
     {
-        Assert.Equal((180, 36, 18, false), TupleOf(IslandMetrics.ForState(IslandState.Resting)));
-        Assert.Equal((380, 84, 28, false), TupleOf(IslandMetrics.ForState(IslandState.Alert)));
-        Assert.Equal((420, 132, 32, false), TupleOf(IslandMetrics.ForState(IslandState.Peek)));
-        Assert.Equal((680, 64, 28, true), TupleOf(IslandMetrics.ForState(IslandState.Command)));
-        Assert.Equal((680, 460, 28, true), TupleOf(IslandMetrics.ForState(IslandState.Command, 900)));
-        Assert.Equal((720, 420, 36, false), TupleOf(IslandMetrics.ForState(IslandState.Panel)));
-        Assert.Equal((520, 120, 32, false), TupleOf(IslandMetrics.ForState(IslandState.Drop)));
+        Assert.Equal((180, 36, 12, false), TupleOf(IslandMetrics.ForState(IslandState.Resting)));
+        Assert.Equal((380, 84, 20, false), TupleOf(IslandMetrics.ForState(IslandState.Alert)));
+        Assert.Equal((420, 132, 24, false), TupleOf(IslandMetrics.ForState(IslandState.Peek)));
+        Assert.Equal((680, 64, 20, true), TupleOf(IslandMetrics.ForState(IslandState.Command)));
+        Assert.Equal((680, 460, 20, true), TupleOf(IslandMetrics.ForState(IslandState.Command, 900)));
+        Assert.Equal((720, 420, 28, false), TupleOf(IslandMetrics.ForState(IslandState.Panel)));
+        Assert.Equal((520, 120, 24, false), TupleOf(IslandMetrics.ForState(IslandState.Drop)));
         Assert.True(IslandMetrics.ForState(IslandState.Panel).TakesFocusOnClickOnly);
 
         static (double, double, double, bool) TupleOf(IslandMetrics m) => (m.Width, m.Height, m.CornerRadius, m.TakesKeyboardFocus);

@@ -2,11 +2,12 @@
 
 What Islewatch does today, in detail. IDs such as `WAT-1` point to the requirement in the [product spec](PRD.md). For a short overview, see the [README](../README.md).
 
-## The pill (`SHL-1` to `SHL-10`, `MOT-1` to `MOT-5`)
+## The notch (`SHL-1` to `SHL-10`, `MOT-1` to `MOT-5`)
 
 - Six sizes: `Resting`, `Alert`, `Peek`, `Command`, `Panel` and `Drop`. It hides for full-screen apps and presentations.
+- Hangs from the top edge of the screen: flat on top, with small curves where it meets the edge and round bottom corners.
 - Spring animations run on the GPU. A new state redirects the running animation instead of restarting it, and text never stretches.
-- Clicks outside the pill reach the app underneath. Files can still be dropped on it.
+- Clicks outside the notch reach the app underneath. Files can still be dropped on it.
 - Works across several monitors with different scaling. Only one copy runs, with a tray icon.
 
 ## Music (`MED-1` to `MED-5`)
@@ -70,6 +71,6 @@ What Islewatch does today, in detail. IDs such as `WAT-1` point to the requireme
 
 ## File shelf (`FILE-1` to `FILE-11`)
 
-- Drop files on the pill to hold them, ask the AI about them, attach them to a note, or copy their path.
+- Drop files on the notch to hold them, ask the AI about them, attach them to a note, or copy their path.
 - Drag one item or all of them out again. This copies by default; hold `Shift` to move.
 - Removing an item from the shelf never deletes the file.

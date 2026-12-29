@@ -27,7 +27,7 @@ public sealed record MonitorBounds(
     bool IsPrimary);
 
 /// <summary>
-/// Multi-monitor enumeration, DPI scaling, pill placement (SHL-1, SHL-7, SHL-8),
+/// Multi-monitor enumeration, DPI scaling, notch placement (SHL-1, SHL-7, SHL-8),
 /// and pinned-note off-screen recovery (NOTE-4).
 /// </summary>
 public static class MonitorService
@@ -102,16 +102,15 @@ public static class MonitorService
     }
 
     /// <summary>
-    /// Computes top-centered physical pixel coordinates for the oversized canvas window (SHL-1: 6 effective px from top).
+    /// Computes top-centered physical pixel coordinates for the oversized canvas window, flush with the top edge (SHL-1).
     /// </summary>
     public static (int X, int Y, int WidthPx, int HeightPx) ComputeCanvasRectPx(
-        MonitorBounds monitor, double canvasWidthDip, double canvasHeightDip, double topMarginDip = 6.0)
+        MonitorBounds monitor, double canvasWidthDip, double canvasHeightDip)
     {
         int wPx = (int)Math.Round(canvasWidthDip * monitor.DpiScale);
         int hPx = (int)Math.Round(canvasHeightDip * monitor.DpiScale);
         int xPx = monitor.LeftPx + ((monitor.WidthPx - wPx) / 2);
-        int yPx = monitor.TopPx + (int)Math.Round(topMarginDip * monitor.DpiScale);
-        return (xPx, yPx, wPx, hPx);
+        return (xPx, monitor.TopPx, wPx, hPx);
     }
 
     /// <summary>

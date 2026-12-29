@@ -1241,7 +1241,7 @@ public sealed partial class IslandWindow
         {
             ShelfItemsPanel.Children.Add(new TextBlock
             {
-                Text = "Shelf is empty. Drag files, images, links, or text onto the pill at the top of your screen.",
+                Text = "Shelf is empty. Drag files, images, links, or text onto the notch at the top of your screen.",
                 Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"],
                 FontSize = 12
             });

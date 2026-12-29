@@ -10,7 +10,7 @@ body:
       placeholder: |
         1. I drew a Watch this box around a browser download
         2. I expected an alert at 100%
-        3. The pill stayed at 98%
+        3. The notch stayed at 98%
     validations:
       required: true
   - type: dropdown
@@ -18,7 +18,7 @@ body:
     attributes:
       label: Which part?
       options:
-        - The pill (position, size, animation, focus, click-through)
+        - The notch (position, size, animation, focus, click-through)
         - Music
         - Messages
         - Tasks and timers
@@ -44,7 +44,7 @@ body:
     id: screens
     attributes:
       label: Monitors and scaling
-      description: Many pill bugs depend on this.
+      description: Many display bugs depend on this.
       placeholder: Laptop at 150% plus a 4K monitor at 200%
   - type: textarea
     id: logs

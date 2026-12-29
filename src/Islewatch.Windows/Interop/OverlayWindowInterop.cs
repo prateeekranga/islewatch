@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
+using Islewatch.Core.State;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Controls;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -167,38 +169,61 @@ public sealed class OverlayWindowInterop
     }
 
     /// <summary>
-    /// Restricts both hit-testing and OLE drag-drop to the pill's rounded rectangle in physical pixels.
-    /// Pixels outside pass clicks cleanly to browser tabs/apps underneath (SHL-2).
-    /// Adds +2px AA pad (0% alpha via TransparentTintBackdrop) so anti-aliased edges never clip.
+    /// Restricts painting, hit-testing and OLE drag-drop to the notch outline in physical pixels, so clicks beside it
+    /// reach the browser tabs or app underneath (SHL-2). <paramref name="overshootDip"/> leaves room for a spring
+    /// that swings past its target.
     /// </summary>
-    public void UpdatePillHitRegion(double canvasWidthDip, double pillWidthDip, double pillHeightDip, double cornerRadiusDip, double dpiScale, int extraOvershootPx = 0)
+    public unsafe void UpdatePillHitRegion(double canvasWidthDip, double widthDip, double heightDip, double cornerRadiusDip, double dpiScale, double overshootDip = 0)
     {
-        if (pillWidthDip <= 0 || pillHeightDip <= 0)
+        HRGN hRgn;
+        if (widthDip <= 0 || heightDip <= 0)
         {
-            // Empty 0x0 region when hidden
-            var emptyRgn = PInvoke.CreateRectRgn(0, 0, 0, 0);
-            if (PInvoke.SetWindowRgn(_hwnd, emptyRgn, false) == 0)
+            hRgn = PInvoke.CreateRectRgn(0, 0, 0, 0); // hidden
+        }
+        else
+        {
+            var outline = NotchOutline(canvasWidthDip / 2, (widthDip / 2) + overshootDip, heightDip + overshootDip, cornerRadiusDip, dpiScale);
+            fixed (System.Drawing.Point* points = outline)
             {
-                PInvoke.DeleteObject(emptyRgn);
+                hRgn = PInvoke.CreatePolygonRgn(points, outline.Length, CREATE_POLYGON_RGN_MODE.WINDING);
             }
-            return;
         }
 
-        int pad = Math.Max(0, extraOvershootPx);
-
-        double leftDip = (canvasWidthDip - pillWidthDip) * 0.5;
-        int leftPx = Math.Max(0, (int)Math.Round(leftDip * dpiScale) - pad);
-        int topPx = 0;
-        int rightPx = (int)Math.Round((leftDip + pillWidthDip) * dpiScale) + pad + 1;
-        int bottomPx = (int)Math.Round(pillHeightDip * dpiScale) + pad + 1;
-        int ellipsePx = (int)Math.Round(cornerRadiusDip * dpiScale * 2.0);
-
-        var hRgn = PInvoke.CreateRoundRectRgn(leftPx, topPx, rightPx, bottomPx, ellipsePx, ellipsePx);
         if (PInvoke.SetWindowRgn(_hwnd, hRgn, false) == 0)
         {
             // Delete ONLY on failure — Windows takes ownership of hRgn on success!
             PInvoke.DeleteObject(hRgn);
         }
+    }
+
+    /// <summary>
+    /// The notch outline, clockwise from the right end of its top edge and 1 px larger than the drawn shape,
+    /// so the region never cuts off anti-aliased edges.
+    /// </summary>
+    private static System.Drawing.Point[] NotchOutline(double centerX, double halfWidth, double height, double radius, double dpiScale)
+    {
+        const int StepsPerCorner = 12;
+        const double Flare = IslandMetrics.FlareRadius;
+        double grow = 1 / dpiScale;
+
+        // Right half, measured from the centre: top edge, inward curve, side, bottom corner.
+        var half = new List<(double X, double Y)> { (halfWidth + Flare, 0) };
+        for (int i = 0; i <= StepsPerCorner; i++)
+        {
+            var (sin, cos) = Math.SinCos(Math.PI / 2 * i / StepsPerCorner);
+            half.Add((halfWidth + Flare - ((Flare - grow) * sin), Flare - ((Flare - grow) * cos)));
+        }
+        for (int i = 0; i <= StepsPerCorner; i++)
+        {
+            var (sin, cos) = Math.SinCos(Math.PI / 2 * i / StepsPerCorner);
+            half.Add((halfWidth - radius + ((radius + grow) * cos), height - radius + ((radius + grow) * sin)));
+        }
+
+        System.Drawing.Point ToPixel(double x, double y) => new(
+            (int)Math.Round((centerX + x) * dpiScale, MidpointRounding.AwayFromZero),
+            (int)Math.Round(y * dpiScale, MidpointRounding.AwayFromZero));
+
+        return [.. half.Select(p => ToPixel(p.X, p.Y)), .. Enumerable.Reverse(half).Select(p => ToPixel(-p.X, p.Y))];
     }
 
     /// <summary>

@@ -606,7 +606,7 @@ public sealed partial class IslandWindow
         var deferral = e.GetDeferral();
         try
         {
-            // Default drop anywhere on the pill acts as Hold
+            // Default drop anywhere on the notch acts as Hold
             await HandleDropOnTargetAsync(DropTargetKind.Hold, e.DataView);
         }
         catch (Exception ex)

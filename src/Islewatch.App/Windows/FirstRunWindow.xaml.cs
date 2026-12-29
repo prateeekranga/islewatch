@@ -45,8 +45,8 @@ public sealed partial class FirstRunWindow : Window
         {
             case 0:
                 HeadlineText.Text = "Your work, tracked at the top of your screen";
-                DescriptionText.Text = "Hover the pill to peek at music, timers and watches. Click it to expand. Every pixel outside the pill passes clicks straight through.";
-                var demoBtn = new Button { Content = "Demonstrate pill alert" };
+                DescriptionText.Text = "Hover the notch to peek at music, timers and watches. Click it to expand. Every pixel outside the notch passes clicks straight through.";
+                var demoBtn = new Button { Content = "Demonstrate notch alert" };
                 demoBtn.Click += (_, _) => _island.PublishToast("Islewatch", "Hello from the top of your screen!");
                 StepInteractivePanel.Children.Add(demoBtn);
                 break;
@@ -67,8 +67,8 @@ public sealed partial class FirstRunWindow : Window
                 break;
 
             case 2:
-                HeadlineText.Text = "Show notifications in the island (optional)";
-                DescriptionText.Text = "Allow Windows notification access so incoming messages drop gracefully out of the pill. Everything else works normally without it.";
+                HeadlineText.Text = "Show notifications in the notch (optional)";
+                DescriptionText.Text = "Allow Windows notification access so incoming messages drop gracefully out of the notch. Everything else works normally without it.";
                 var allowBtn = new Button { Content = "Allow notification access" };
                 var notifStatus = new TextBlock { FontSize = 12 };
                 allowBtn.Click += async (_, _) =>
@@ -107,7 +107,7 @@ public sealed partial class FirstRunWindow : Window
 
             case 4:
                 HeadlineText.Text = "Try Watch This on a sample export";
-                DescriptionText.Text = "Press Alt+Shift+W and draw a box around the progress bar below — the pill will track it even when covered by other windows.";
+                DescriptionText.Text = "Press Alt+Shift+W and draw a box around the progress bar below — the notch will track it even when covered by other windows.";
                 var demoBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 18, Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
                 var demoPct = new TextBlock { Text = "Sample Export: 18%", FontSize = 13 };
                 var watchDemoBtn = new Button { Content = "Start Watch This (Alt+Shift+W)" };
@@ -127,8 +127,8 @@ public sealed partial class FirstRunWindow : Window
                 break;
 
             case 5:
-                HeadlineText.Text = "Drop files onto the pill to hold them";
-                DescriptionText.Text = "Drag any file onto the top pill to hold it on your File Shelf, attach it to a Note, copy its path, or ask AI about it. Removing it never deletes the original file.";
+                HeadlineText.Text = "Drop files onto the notch to hold them";
+                DescriptionText.Text = "Drag any file onto the notch to hold it on your File Shelf, attach it to a Note, copy its path, or ask AI about it. Removing it never deletes the original file.";
                 var createSampleBtn = new Button { Content = "Add a sample file to the Shelf" };
                 var shelfMsg = new TextBlock { FontSize = 12 };
                 createSampleBtn.Click += async (_, _) =>
@@ -136,7 +136,7 @@ public sealed partial class FirstRunWindow : Window
                     var samplePath = Path.Combine(Path.GetTempPath(), "Islewatch-Sample.txt");
                     await File.WriteAllTextAsync(samplePath, "Welcome to Islewatch File Shelf!\nDrag me out into any folder or app.");
                     await _services.Shelf.HoldDiskPathAsync(samplePath);
-                    shelfMsg.Text = "Added Islewatch-Sample.txt to Shelf — click the pill and open the Shelf tab to drag it out.";
+                    shelfMsg.Text = "Added Islewatch-Sample.txt to Shelf — click the notch and open the Shelf tab to drag it out.";
                 };
                 StepInteractivePanel.Children.Add(createSampleBtn);
                 StepInteractivePanel.Children.Add(shelfMsg);

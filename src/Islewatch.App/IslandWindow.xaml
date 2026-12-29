@@ -44,6 +44,9 @@
             </tb:TaskbarIcon.ContextFlyout>
         </tb:TaskbarIcon>
 
+        <!-- The two small curves that join the notch to the screen edge, drawn beside the clipped body -->
+        <Grid x:Name="NotchFlareHost" IsHitTestVisible="False" />
+
         <!-- GPU-clipped aperture host (MOT-1, MOT-2: clip morphs smoothly; inner views never stretch) -->
         <Grid
             x:Name="PillClipHost"
@@ -70,7 +73,7 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 Padding="14,0"
-                AutomationProperties.Name="Island Resting Pill">
+                AutomationProperties.Name="Island Resting Notch">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -726,7 +729,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid Margin="0,0,0,8">
-                            <TextBlock Text="Drop files onto the pill to hold. Drag out to copy (Shift to move)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="Drop files onto the notch to hold. Drag out to copy (Shift to move)." Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
                                 <Border
                                     x:Name="ShelfDragAllChip"
@@ -893,7 +896,7 @@
                 </Border>
             </Grid>
 
-            <!-- GPU ShapeVisual rim border overlay (always synced to exact rounded pill clip) -->
+            <!-- GPU ShapeVisual rim border overlay (always synced to the exact notch clip) -->
             <Grid x:Name="PillRimOverlayHost" IsHitTestVisible="False" />
         </Grid>
     </Grid>

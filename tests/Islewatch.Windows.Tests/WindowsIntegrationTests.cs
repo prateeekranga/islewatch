@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Islewatch.Core.State;
 using Islewatch.Windows.Interop;
 using Islewatch.Windows.Security;
 using Islewatch.Windows.Shell;
@@ -18,12 +20,68 @@ public sealed class WindowsIntegrationTests
         Assert.True(primary.HeightPx > 0);
         Assert.True(primary.DpiScale >= 1.0);
 
-        var (x, y, w, h) = MonitorService.ComputeCanvasRectPx(primary, 760, 500, 6.0);
+        var (x, y, w, h) = MonitorService.ComputeCanvasRectPx(primary, 760, 500);
         Assert.True(w >= 760);
         Assert.True(h >= 500);
-        Assert.True(y >= primary.TopPx);
+        Assert.Equal(primary.TopPx, y); // SHL-1: attached to the top edge
         Assert.InRange(x, primary.LeftPx - 100, primary.LeftPx + primary.WidthPx);
     }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(2.0)]
+    public void OverlayRegion_FollowsNotchOutline_SoClicksBesideItPassThrough(double scale)
+    {
+        const uint popupThatIsNeverShown = 0x80000000;
+        var hwnd = CreateWindowExW(0, "STATIC", null, popupThatIsNeverShown, 0, 0, (int)(760 * scale), (int)(500 * scale), 0, 0, 0, 0);
+        var region = CreateRectRgn(0, 0, 0, 0);
+        try
+        {
+            var overlay = new OverlayWindowInterop(hwnd);
+            var rest = IslandMetrics.ForState(IslandState.Resting);
+            overlay.UpdatePillHitRegion(760, rest.Width, rest.Height, rest.CornerRadius, scale);
+            Assert.NotEqual(0, GetWindowRgn(hwnd, region));
+
+            // Effective pixels from the top centre. The resting notch is 180 x 36, so its sides are 90 away.
+            Assert.True(Hits(0, 0), "top edge");
+            Assert.True(Hits(0, 35), "bottom edge");
+            Assert.False(Hits(0, 39), "below the notch");
+            foreach (var side in new[] { -1, 1 })
+            {
+                Assert.True(Hits(side * 88, 18), "inside the body");
+                Assert.False(Hits(side * 94, 18), "beside the body");
+                Assert.True(Hits(side * 92, 1), "in the curve that joins the screen edge");
+                Assert.False(Hits(side * 95, 6), "under that curve");
+                Assert.False(Hits(side * 102, 0), "beside that curve");
+                Assert.False(Hits(side * 88.5, 34.5), "outside the rounded bottom corner");
+            }
+
+            overlay.UpdatePillHitRegion(760, rest.Width, rest.Height, rest.CornerRadius, scale, overshootDip: 20);
+            GetWindowRgn(hwnd, region);
+            Assert.True(Hits(108, 18) && Hits(-108, 18) && Hits(0, 54), "room for the spring to swing past its target");
+        }
+        finally
+        {
+            DeleteObject(region);
+            DestroyWindow(hwnd);
+        }
+
+        bool Hits(double x, double y) => PtInRegion(region, (int)Math.Floor((380 + x) * scale), (int)Math.Floor(y * scale));
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string? name, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll")]
+    private static extern int GetWindowRgn(nint hwnd, nint region);
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")]
+    private static extern bool PtInRegion(nint region, int x, int y);
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(nint handle);
 
     [Fact]
     public void MonitorService_ClampsOffscreenPinnedNoteToVisibleMonitor()

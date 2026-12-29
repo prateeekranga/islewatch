@@ -80,7 +80,7 @@ public sealed class IslandStateMachine
     }
 
     /// <summary>
-    /// Fires after mouse stays over Resting pill for 120 ms (PRD §4.2).
+    /// Fires after mouse stays over Resting notch for 120 ms (PRD §4.2).
     /// </summary>
     public bool OnHoverDwellElapsed()
     {
@@ -208,7 +208,7 @@ public sealed class IslandStateMachine
     }
 
     /// <summary>
-    /// Any visible state -> Drop when something is dragged onto the pill (PRD §4.2).
+    /// Any visible state -> Drop when something is dragged onto the notch (PRD §4.2).
     /// </summary>
     public bool OnDragEntered()
     {
