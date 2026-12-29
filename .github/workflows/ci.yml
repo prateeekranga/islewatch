@@ -21,16 +21,22 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build solution (x64)
+        id: build
         run: dotnet build Islewatch.sln -c Release -p:Platform=x64
 
+      # One failing suite must not hide the results of the others.
       - name: Test logic and storage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test tests/Islewatch.Core.Tests/Islewatch.Core.Tests.csproj -c Release --verbosity normal
 
       - name: Test against Windows
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test tests/Islewatch.Windows.Tests/Islewatch.Windows.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
 
       - name: Check AI prompts and guards
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test tests/Islewatch.Ai.Evals/Islewatch.Ai.Evals.csproj -c Release --verbosity normal
 
       - name: Check speed and memory targets
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet run --project tools/PerfProbe/PerfProbe.csproj -c Release

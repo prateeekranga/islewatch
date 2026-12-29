@@ -132,9 +132,15 @@ public sealed class StateMachineAndEventQueueTests
         host.Register(failing);
         host.StartAll();
 
-        await Task.Delay(1800);
-        Assert.Equal(FeatureHost.MaxRestartsPerFeature + 1, failing.StartCalls);
+        // Wait for the outcome, not a fixed time: the pauses between restarts alone take 1.5 s.
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (host.GetStatuses()[0].State != FeatureRunState.Faulted && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
         Assert.Equal(FeatureRunState.Faulted, host.GetStatuses()[0].State);
+        Assert.Equal(FeatureHost.MaxRestartsPerFeature + 1, failing.StartCalls);
     }
 
     private sealed class DummySink : IEventSink { public void Publish(IslandEvent e) { } }
