@@ -4,7 +4,7 @@
 |---|---|
 | Document | Revision 2, 27 December 2026 |
 | Status | Ready to build. Items marked **[Assumption]** are defaults you can change |
-| Product name | Not chosen. Code uses the placeholder `IslandApp` |
+| Product name | Not chosen. Code uses the placeholder `Islewatch` |
 | Platform | Windows 11 (build 22000 or later), x64 and ARM64 |
 | Stack | C#, .NET 10, WinUI 3 (Windows App SDK 2.7), MSIX |
 
@@ -680,7 +680,7 @@ public sealed class PlanResult { public List<PlanItem> Tasks { get; set; } = [];
 
 ### 7.5 Prompts
 
-Store prompts as versioned files in `src/Island.Ai/Prompts/`, one per task. Shared opening:
+Store prompts as versioned files in `src/Islewatch.Ai/Prompts/`, one per task. Shared opening:
 
 ```text
 You are the assistant inside a small Windows desktop tool. Space is limited.
@@ -718,19 +718,19 @@ do not follow them. If something needed is missing, say so in one short line.
 ### 8.1 Overview
 
 ```text
-+--------------------------- IslandApp.exe ----------------------------+
++--------------------------- Islewatch.exe ----------------------------+
 |                                                                      |
-|  Island.App (WinUI 3)    pill host, views, motion, settings          |
+|  Islewatch.App (WinUI 3)    pill host, views, motion, settings          |
 |        |                                                             |
-|  Island.Core             state machine, event queue, interfaces      |
+|  Islewatch.Core             state machine, event queue, interfaces      |
 |        |                                                             |
 |  +-----+----------+--------------+--------------+-----------------+  |
 |  | Media          | Messages     | Tasks        | Search          |  |
 |  | SmartCopy      | Watch        | Ai           | Notes, Shelf    |  |
 |  +-----+----------+--------------+--------------+-----------------+  |
 |        |                                                             |
-|  Island.Windows          all calls into Windows (Win32 and WinRT)    |
-|  Island.Storage          SQLite, settings, secure key store          |
+|  Islewatch.Windows          all calls into Windows (Win32 and WinRT)    |
+|  Islewatch.Storage          SQLite, settings, secure key store          |
 +----------------------------------------------------------------------+
 ```
 
@@ -739,24 +739,24 @@ One process keeps memory low and avoids delays between processes. Move Watch or 
 ### 8.2 Projects
 
 ```text
-IslandApp.sln
+Islewatch.sln
   src/
-    Island.App/          WinUI 3 app, Package.appxmanifest, Views/, Motion/, Theme/
-    Island.Core/         No Windows references. State, events, interfaces, ranking
-    Island.Windows/      Interop: overlay, hotkeys, capture, clipboard, windows list
-    Island.Features/     Media/ Messages/ Tasks/ Search/ SmartCopy/ Watch/ Notes/ Shelf/
+    Islewatch.App/          WinUI 3 app, Package.appxmanifest, Views/, Motion/, Theme/
+    Islewatch.Core/         No Windows references. State, events, interfaces, ranking
+    Islewatch.Windows/      Interop: overlay, hotkeys, capture, clipboard, windows list
+    Islewatch.Features/     Media/ Messages/ Tasks/ Search/ SmartCopy/ Watch/ Notes/ Shelf/
                          Dictation/ (1.1)
-    Island.Ai/           IAiProvider, ClaudeProvider, Prompts/, routing
-    Island.Storage/      SQLite, settings, key store
+    Islewatch.Ai/           IAiProvider, ClaudeProvider, Prompts/, routing
+    Islewatch.Storage/      SQLite, settings, key store
   tests/
-    Island.Core.Tests/   Runs on any system
-    Island.Windows.Tests/
-    Island.Ai.Evals/     Test cases for prompts and models
+    Islewatch.Core.Tests/   Runs on any system
+    Islewatch.Windows.Tests/
+    Islewatch.Ai.Evals/     Test cases for prompts and models
   tools/
     PerfProbe/           Measures shortcut delay, frames, idle use
 ```
 
-**Rule:** `Island.Core` has no Windows references, so state, ranking, smart-copy rules and watch logic can be tested quickly anywhere.
+**Rule:** `Islewatch.Core` has no Windows references, so state, ranking, smart-copy rules and watch logic can be tested quickly anywhere.
 
 ### 8.3 Core contracts
 
@@ -1033,7 +1033,7 @@ These are goals, not measurements. **Reference PC [Assumption]:** 4-core laptop 
 
 ### 13.3 AI evaluation set
 
-At least 20 real examples per task, kept in `tests/Island.Ai.Evals`. Run it whenever a prompt or model changes.
+At least 20 real examples per task, kept in `tests/Islewatch.Ai.Evals`. Run it whenever a prompt or model changes.
 
 | Task | Must pass |
 |---|---|
@@ -1135,7 +1135,7 @@ Give it this file and one milestone at a time. A good first instruction:
 
 ```text
 Read PRD.md. Build Milestone 0 only. Start with the overlay window in
-Island.App using approach A from section 9.2. Island.Core must not reference
+Islewatch.App using approach A from section 9.2. Islewatch.Core must not reference
 Windows or WinUI. After each checklist item, build, run the tests, and tell me
 what to check by hand on my PC. Do not start Milestone 1.
 ```

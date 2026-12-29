@@ -1,4 +1,4 @@
-name: IslandApp Windows CI
+name: Islewatch Windows CI
 
 on:
   push:
@@ -18,13 +18,13 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build solution (x64)
-        run: dotnet build IslandApp.sln -c Release -p:Platform=x64
+        run: dotnet build Islewatch.sln -c Release -p:Platform=x64
 
       - name: Run unit tests, Windows integration tests & AI eval checks
         run: |
-          dotnet test tests/Island.Core.Tests/Island.Core.Tests.csproj -c Release --verbosity normal
-          dotnet test tests/Island.Windows.Tests/Island.Windows.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
-          dotnet test tests/Island.Ai.Evals/Island.Ai.Evals.csproj -c Release --verbosity normal
+          dotnet test tests/Islewatch.Core.Tests/Islewatch.Core.Tests.csproj -c Release --verbosity normal
+          dotnet test tests/Islewatch.Windows.Tests/Islewatch.Windows.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
+          dotnet test tests/Islewatch.Ai.Evals/Islewatch.Ai.Evals.csproj -c Release --verbosity normal
 
       - name: Run PerfProbe performance gate
         run: dotnet run --project tools/PerfProbe/PerfProbe.csproj -c Release

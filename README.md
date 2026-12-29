@@ -1,4 +1,4 @@
-# IslandApp — AI Island for Windows 11
+# Islewatch — AI Island for Windows 11
 
 A fast, unobtrusive, GPU-animated AI island pill at the top center of Windows 11 (`C#`, `.NET 10`, `WinUI 3` / Windows App SDK `2.7.2`, `MSIX`).
 
@@ -20,18 +20,18 @@ A fast, unobtrusive, GPU-animated AI island pill at the top center of Windows 11
 ## Architecture
 
 ```text
-IslandApp.sln
+Islewatch.sln
   src/
-    Island.Core/         Zero Windows/WinUI references: state machine, EventQueue, ranker, calculator, SmartCopy, Watch, Notes/Shelf/AI contracts
-    Island.Storage/      SQLite WAL + FTS5 + numbered migrations + daily 7-copy backup + SEC-8 DataEraser
-    Island.Windows/      CsWin32 + WinRT interop: Approach A overlay, hotkeys, clipboard privacy, PasswordVault, GSMTC, notifications, capture/OCR
-    Island.Ai/           Anthropic SDK provider, versioned Prompts/, PDF/DOCX extractor, AI tools & .ics builder
-    Island.Features/     Fault-isolated IIslandFeature implementations
-    Island.App/          WinUI 3 shell, Composition spring motion, Tray, Pinned Notes, Region Selector, Settings, First Run, Package.appxmanifest
+    Islewatch.Core/         Zero Windows/WinUI references: state machine, EventQueue, ranker, calculator, SmartCopy, Watch, Notes/Shelf/AI contracts
+    Islewatch.Storage/      SQLite WAL + FTS5 + numbered migrations + daily 7-copy backup + SEC-8 DataEraser
+    Islewatch.Windows/      CsWin32 + WinRT interop: Approach A overlay, hotkeys, clipboard privacy, PasswordVault, GSMTC, notifications, capture/OCR
+    Islewatch.Ai/           Anthropic SDK provider, versioned Prompts/, PDF/DOCX extractor, AI tools & .ics builder
+    Islewatch.Features/     Fault-isolated IIslandFeature implementations
+    Islewatch.App/          WinUI 3 shell, Composition spring motion, Tray, Pinned Notes, Region Selector, Settings, First Run, Package.appxmanifest
   tests/
-    Island.Core.Tests/   Unit & acceptance tests (200-snippet SmartCopy precision, 5k-note FTS5 speed, 200-drag safety, Watch video false-positive)
-    Island.Windows.Tests/ Windows integration tests (monitors, hotkeys, window list, PasswordVault, shell safety)
-    Island.Ai.Evals/     20+ case eval datasets & SEC-3 hostile prompt-injection isolation checks
+    Islewatch.Core.Tests/   Unit & acceptance tests (200-snippet SmartCopy precision, 5k-note FTS5 speed, 200-drag safety, Watch video false-positive)
+    Islewatch.Windows.Tests/ Windows integration tests (monitors, hotkeys, window list, PasswordVault, shell safety)
+    Islewatch.Ai.Evals/     20+ case eval datasets & SEC-3 hostile prompt-injection isolation checks
   tools/
     PerfProbe/           Automated latency & memory gate (PERF-1, PERF-2, PERF-5, PERF-9, CPY-1, NOTE-6)
 ```
@@ -40,18 +40,18 @@ IslandApp.sln
 
 ```powershell
 # Build the WinUI 3 app (x64 unpackaged for rapid local run)
-dotnet build src\Island.App\Island.App.csproj -p:Platform=x64
+dotnet build src\Islewatch.App\Islewatch.App.csproj -p:Platform=x64
 
 # Run the app
-dotnet run --project src\Island.App\Island.App.csproj -p:Platform=x64
+dotnet run --project src\Islewatch.App\Islewatch.App.csproj -p:Platform=x64
 
 # Build MSIX-packaged configuration
-dotnet build src\Island.App\Island.App.csproj -p:Platform=x64 -p:WindowsPackageType=MSIX
+dotnet build src\Islewatch.App\Islewatch.App.csproj -p:Platform=x64 -p:WindowsPackageType=MSIX
 
 # Run all unit, Windows integration, and AI eval tests
-dotnet test tests\Island.Core.Tests\Island.Core.Tests.csproj
-dotnet test tests\Island.Windows.Tests\Island.Windows.Tests.csproj -p:Platform=x64
-dotnet test tests\Island.Ai.Evals\Island.Ai.Evals.csproj
+dotnet test tests\Islewatch.Core.Tests\Islewatch.Core.Tests.csproj
+dotnet test tests\Islewatch.Windows.Tests\Islewatch.Windows.Tests.csproj -p:Platform=x64
+dotnet test tests\Islewatch.Ai.Evals\Islewatch.Ai.Evals.csproj
 
 # Run PerfProbe performance benchmark gate
 dotnet run --project tools\PerfProbe\PerfProbe.csproj -c Release

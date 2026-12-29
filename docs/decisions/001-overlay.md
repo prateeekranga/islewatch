@@ -34,7 +34,7 @@ We selected **Approach A** (WinUI 3 on .NET 10 + Windows App SDK `2.7.2` + `WinU
 
 ## Native AOT vs ReadyToRun Finding (Milestone 0)
 
-- `Island.Core`, `Island.Storage`, and `Island.Ai` are marked `IsAotCompatible=true` with `[JsonSerializable]` source-generated `JsonSerializerContext` for zero-reflection serialization.
+- `Islewatch.Core`, `Islewatch.Storage`, and `Islewatch.Ai` are marked `IsAotCompatible=true` with `[JsonSerializable]` source-generated `JsonSerializerContext` for zero-reflection serialization.
 - Because `PdfPig`, `DocumentFormat.OpenXml`, and `ColorCode.WinUI` still carry reflection/trimming dependencies, Release MSIX builds ship with **ReadyToRun (`PublishReadyToRun=true`)** per PRD §12's explicit fallback guidance while keeping startup well under 2 seconds (`PERF-8`).
 
 ## Tuned Spring Parameters (PRD §5.2)

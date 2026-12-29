@@ -7,8 +7,8 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <Deterministic>true</Deterministic>
-    <Authors>IslandApp Contributors</Authors>
-    <Product>IslandApp</Product>
+    <Authors>Islewatch Contributors</Authors>
+    <Product>Islewatch</Product>
     <Version>0.1.0</Version>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>

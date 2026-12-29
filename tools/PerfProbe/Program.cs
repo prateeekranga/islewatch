@@ -1,19 +1,19 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
-using Island.Core.Contracts;
-using Island.Core.Notes;
-using Island.Core.Search;
-using Island.Core.SmartCopy;
-using Island.Core.State;
-using Island.Storage;
-using Island.Storage.Repositories;
+using Islewatch.Core.Contracts;
+using Islewatch.Core.Notes;
+using Islewatch.Core.Search;
+using Islewatch.Core.SmartCopy;
+using Islewatch.Core.State;
+using Islewatch.Storage;
+using Islewatch.Storage.Repositories;
 
 // PerfProbe: automated performance gate harness implementing PRD §12 & §13.1
 // Measures PERF-1 (state/command transition), PERF-2 (local search), PERF-5 (RAM),
 // PERF-9 (new note creation), 5,000-note FTS5 search, and CPY-1 (Smart Copy latency).
 
-var tempDir = Path.Combine(Path.GetTempPath(), $"island-perfprobe-{Guid.NewGuid():N}");
+var tempDir = Path.Combine(Path.GetTempPath(), $"islewatch-perfprobe-{Guid.NewGuid():N}");
 Directory.CreateDirectory(tempDir);
 
 try
@@ -135,7 +135,7 @@ try
 
     db.ClosePools();
 
-    Console.WriteLine("=== IslandApp PerfProbe Results ===");
+    Console.WriteLine("=== Islewatch PerfProbe Results ===");
     foreach (var r in results)
     {
         Console.WriteLine($"[{(r.Passed ? "PASS" : "FAIL")}] {r.Id,-7} {r.Name,-46} {r.Measured,7:F2} {r.Unit} (target <= {r.Target:F1} {r.Unit})");
