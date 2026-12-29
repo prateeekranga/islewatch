@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest something new or a change to how something works
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation, not the solution. What takes too long or gets in your way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        The spec in `docs/PRD.md` lists what is planned for 1.1 (section 3.2) and what is out of scope for 1.0 (section 3.3).

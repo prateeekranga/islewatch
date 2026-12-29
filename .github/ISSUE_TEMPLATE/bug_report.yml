@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work the way it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected, and what happened instead.
+      placeholder: |
+        1. I drew a Watch this box around a browser download
+        2. I expected an alert at 100%
+        3. The pill stayed at 98%
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - The pill (position, size, animation, focus, click-through)
+        - Music
+        - Messages
+        - Tasks and timers
+        - Search
+        - Smart copy
+        - Watch this
+        - AI actions
+        - Sticky notes
+        - File shelf
+        - Settings or first run
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type "winver" and copy the version and build.
+      placeholder: Windows 11 25H2, build 26200.1234
+    validations:
+      required: true
+  - type: input
+    id: screens
+    attributes:
+      label: Monitors and scaling
+      description: Many pill bugs depend on this.
+      placeholder: Laptop at 150% plus a 4K monitor at 200%
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines (optional)
+      description: Settings > Privacy & Data > Export diagnostic logs shows the log file. Logs hold only times, component names and error codes, never your text or file names.
+      render: text

@@ -32,6 +32,8 @@ We selected **Approach A** (WinUI 3 on .NET 10 + Windows App SDK `2.7.2` + `WinU
 | `NOTE-6` 5,000-note FTS5 query | ≤ 50 ms p95 | `0.19 ms` | **PASS** |
 | `PERF-5` Core + SQLite memory | ≤ 100 MB | `19.48 MB` | **PASS** |
 
+**What these numbers cover:** PerfProbe times the logic and storage code without the UI. The `PERF-1` figure is the state change only, not the time until the window is visible, so that target still has to be measured on screen.
+
 ## Native AOT vs ReadyToRun Finding (Milestone 0)
 
 - `Islewatch.Core`, `Islewatch.Storage`, and `Islewatch.Ai` are marked `IsAotCompatible=true` with `[JsonSerializable]` source-generated `JsonSerializerContext` for zero-reflection serialization.

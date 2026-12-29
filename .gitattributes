@@ -1,0 +1,8 @@
+# Same line endings on every machine. Prompt files and C# raw strings are
+# compared and embedded byte for byte, so CRLF checkouts would change them.
+* text=auto eol=lf
+
+*.sln text eol=crlf
+
+*.png binary
+*.ico binary

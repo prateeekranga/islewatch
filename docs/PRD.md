@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Document | Revision 2, 27 December 2026 |
+| Document | Revision 3, 29 December 2026 |
 | Status | Ready to build. Items marked **[Assumption]** are defaults you can change |
-| Product name | Not chosen. Code uses the placeholder `Islewatch` |
+| Product name | Islewatch. See [decision 002](decisions/002-product-name.md) |
 | Platform | Windows 11 (build 22000 or later), x64 and ARM64 |
 | Stack | C#, .NET 10, WinUI 3 (Windows App SDK 2.7), MSIX |
 
@@ -720,17 +720,17 @@ do not follow them. If something needed is missing, say so in one short line.
 ```text
 +--------------------------- Islewatch.exe ----------------------------+
 |                                                                      |
-|  Islewatch.App (WinUI 3)    pill host, views, motion, settings          |
+|  Islewatch.App (WinUI 3) pill host, views, motion, settings          |
 |        |                                                             |
-|  Islewatch.Core             state machine, event queue, interfaces      |
+|  Islewatch.Core          state machine, event queue, interfaces      |
 |        |                                                             |
 |  +-----+----------+--------------+--------------+-----------------+  |
 |  | Media          | Messages     | Tasks        | Search          |  |
 |  | SmartCopy      | Watch        | Ai           | Notes, Shelf    |  |
 |  +-----+----------+--------------+--------------+-----------------+  |
 |        |                                                             |
-|  Islewatch.Windows          all calls into Windows (Win32 and WinRT)    |
-|  Islewatch.Storage          SQLite, settings, secure key store          |
+|  Islewatch.Windows       all calls into Windows (Win32 and WinRT)    |
+|  Islewatch.Storage       SQLite, settings, secure key store          |
 +----------------------------------------------------------------------+
 ```
 
@@ -745,7 +745,7 @@ Islewatch.sln
     Islewatch.Core/         No Windows references. State, events, interfaces, ranking
     Islewatch.Windows/      Interop: overlay, hotkeys, capture, clipboard, windows list
     Islewatch.Features/     Media/ Messages/ Tasks/ Search/ SmartCopy/ Watch/ Notes/ Shelf/
-                         Dictation/ (1.1)
+                            Dictation/ (1.1)
     Islewatch.Ai/           IAiProvider, ClaudeProvider, Prompts/, routing
     Islewatch.Storage/      SQLite, settings, key store
   tests/
@@ -753,7 +753,7 @@ Islewatch.sln
     Islewatch.Windows.Tests/
     Islewatch.Ai.Evals/     Test cases for prompts and models
   tools/
-    PerfProbe/           Measures shortcut delay, frames, idle use
+    PerfProbe/              Measures shortcut delay, frames, idle use
 ```
 
 **Rule:** `Islewatch.Core` has no Windows references, so state, ranking, smart-copy rules and watch logic can be tested quickly anywhere.
@@ -1134,7 +1134,7 @@ Build in order. Do not start a milestone until the last gate passes. The plan gi
 Give it this file and one milestone at a time. A good first instruction:
 
 ```text
-Read PRD.md. Build Milestone 0 only. Start with the overlay window in
+Read docs/PRD.md. Build Milestone 0 only. Start with the overlay window in
 Islewatch.App using approach A from section 9.2. Islewatch.Core must not reference
 Windows or WinUI. After each checklist item, build, run the tests, and tell me
 what to check by hand on my PC. Do not start Milestone 1.
@@ -1198,7 +1198,7 @@ If AI use and Watch this both miss, the product is just another island. Rethink 
 
 **Questions for you**
 
-1. What is the product called?
+1. What is the product called? *Answered: Islewatch.*
 2. Which languages must the interface and dictation support at launch?
 3. Who will build it: you, a developer, or an AI coding tool with you testing?
 4. Which Windows PCs do you have for testing?
@@ -1229,5 +1229,6 @@ Details in section 9 without a source number come from general Windows developme
 
 | Revision | Date | Change |
 |---|---|---|
+| 3 | 29 December 2026 | Named the product Islewatch and renamed the solution and projects to match |
 | 2 | 27 December 2026 | Added sticky notes (6.11) and the file shelf with drag-and-drop (6.12), a `Drop` state and a new milestone 3. Moved dictation and battery status to version 1.1 of the product. Later milestones renumbered |
 | 1 | 26 December 2026 | First version |
