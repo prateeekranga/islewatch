@@ -62,6 +62,8 @@ What Islewatch does today, in detail. IDs such as `WAT-1` point to the requireme
 
 ## Sticky notes (`NOTE-1` to `NOTE-11`, `DEV-1` to `DEV-5`, `RES-1` to `RES-4`)
 
+![The panel open on the Notes tab, with a list of four notes on the left and a packing list open on the right.](images/notes.png)
+
 - Four types: text, checklist with a progress count, code with exact spacing, and source notes that keep the page link and your own thoughts.
 - Each note has its own colour, font, size and see-through level, and can have a reminder.
 - Pinned notes remember their place on each monitor. A note can appear only when a chosen app or window is active.
@@ -70,6 +72,8 @@ What Islewatch does today, in detail. IDs such as `WAT-1` point to the requireme
 - Full-text search, a 30-day bin, templates, and Markdown export.
 
 ## File shelf (`FILE-1` to `FILE-11`)
+
+![Dragging a file onto the notch shows four targets: Hold, Ask AI, Note and Copy path.](images/file-shelf.png)
 
 - Drop files on the notch to hold them, ask the AI about them, attach them to a note, or copy their path.
 - Drag one item or all of them out again. This copies by default; hold `Shift` to move.

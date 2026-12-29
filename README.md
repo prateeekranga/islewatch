@@ -1,12 +1,12 @@
-<p align="center">
-  <img src="docs/images/logo.svg" alt="" width="230">
-</p>
-
 <h1 align="center">Islewatch</h1>
 
 <p align="center">
   A small black notch at the top of your Windows 11 screen<br>
   that keeps track of your work, so you don't have to.
+</p>
+
+<p align="center">
+  <img src="docs/images/watch-finished.png" width="800" alt="The notch hangs from the top edge of the screen. It says Export finished and has an Open button. Behind it, a video editor shows a file at 100%.">
 </p>
 
 Say it out loud: *I'll watch.* Draw a box around a download, an export or a build and get on with something else. Islewatch tells you when it finishes, changes or gets stuck. The rest of the time it stays small and quiet.
@@ -26,6 +26,18 @@ Say it out loud: *I'll watch.* Draw a box around a download, an export or a buil
 | **File shelf** | Drag files onto the notch to hold them, then drag them out somewhere else. Your originals stay where they are unless you hold `Shift` to move them. |
 
 The [feature reference](docs/features.md) lists everything in detail.
+
+## What it looks like
+
+| Hover to peek | Copy a date |
+|---|---|
+| ![The notch, opened a little. It shows a song with playback buttons, an export at 64%, and buttons for Watch, Note and Panel.](docs/images/peek.png) | ![The notch shows a copied date, with the buttons Remind me and Copy as ISO.](docs/images/smart-copy.png) |
+
+Search apps, files and notes in one box:
+
+![The search box with the word trip typed in. Below it are two matching notes and a spreadsheet.](docs/images/search.png)
+
+<sub>These are the app's own views, filled with sample data and placed on a drawn background.</sub>
 
 ## Try it
 
