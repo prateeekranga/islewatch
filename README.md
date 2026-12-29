@@ -6,6 +6,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/prateeekranga/islewatch/actions/workflows/ci.yml"><img src="https://github.com/prateeekranga/islewatch/actions/workflows/ci.yml/badge.svg" alt="Build and test status"></a>
+</p>
+
+<p align="center">
   <img src="docs/images/watch-finished.png" width="800" alt="The notch hangs from the top edge of the screen. It says Export finished and has an Open button. Behind it, a video editor shows a file at 100%.">
 </p>
 
@@ -107,4 +111,4 @@ In the code, "the island" means the notch on screen, which is why types have nam
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+Islewatch is released under the [MIT License](LICENSE).
